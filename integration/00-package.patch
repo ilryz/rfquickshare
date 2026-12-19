@@ -1,0 +1,259 @@
+diff --git a/crates/rf-app/assets/quick-share.svg b/crates/rf-app/assets/quick-share.svg
+new file mode 100644
+index 00000000..9795ab11
+--- /dev/null
++++ b/crates/rf-app/assets/quick-share.svg
+@@ -0,0 +1,6 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
++  <title>Quick Share · Transfers</title>
++  <g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
++    <path d="M9 5V4Q9 2 11 2H19Q21 2 21 4V20Q21 22 19 22H11Q9 22 9 20V19M2 9H15L11.5 5.5M15 15H2l3.5 3.5"/>
++  </g>
++</svg>
+diff --git a/crates/rf-app/src/addons.rs b/crates/rf-app/src/addons.rs
+index c2907dc6..9c9b09a9 100644
+--- a/crates/rf-app/src/addons.rs
++++ b/crates/rf-app/src/addons.rs
+@@ -114,6 +114,9 @@ impl AddonInfo {
+ 
+     /// The zip for this machine, if the add-on has one.
+     pub fn file(&self) -> Option<&FileRef> {
++        if self.id == crate::quick_share::ID && !crate::quick_share::SUPPORTED {
++            return None;
++        }
+         self.files.get(arch())
+     }
+ }
+@@ -743,6 +746,7 @@ pub fn install(info: &AddonInfo, progress: &dyn Fn(u64, u64), cancelled: &dyn Fn
+         return Err(format!("the list names a version that is no plain version: {:?}", info.version));
+     }
+     let dir = dir_of(&info.id).ok_or("no folder for add-ons")?;
++    let _change = crate::quick_share::changing(&info.id, &dir)?;
+     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+     let zip = dir.join(".download.zip");
+     let total = file.size;
+@@ -774,6 +778,10 @@ pub fn install(info: &AddonInfo, progress: &dyn Fn(u64, u64), cancelled: &dyn Fn
+         let _ = std::fs::remove_dir_all(&staging);
+         return Err(format!("{exe} is not in the zip"));
+     }
++    if !crate::quick_share::check_install(&info.id, &staging) {
++        let _ = std::fs::remove_dir_all(&staging);
++        return Err(crate::t!("Quick Share yardımcı programı ZIP dosyasında yok.").into());
++    }
+     let target = dir.join(&info.version);
+     let _ = std::fs::remove_dir_all(&target);
+     std::fs::rename(&staging, &target).map_err(|e| e.to_string())?;
+@@ -805,6 +813,7 @@ pub fn install(info: &AddonInfo, progress: &dyn Fn(u64, u64), cancelled: &dyn Fn
+ /// Removes `id` (its folder; its own data elsewhere stays).
+ pub fn remove(id: &str) -> Result<(), String> {
+     let dir = dir_of(id).ok_or("no folder for add-ons")?;
++    let _change = crate::quick_share::changing(id, &dir)?;
+     // (with its browser extension, which may still be in rustyfiles' own folder: see [`extension_dir`])
+     if let Some(old) = old_root().map(|r| r.join(id)).filter(|o| *o != dir && o.is_dir()) {
+         let _ = std::fs::remove_dir_all(old);
+diff --git a/crates/rf-app/src/addons_page.rs b/crates/rf-app/src/addons_page.rs
+index 493db6f3..c8fa8158 100644
+--- a/crates/rf-app/src/addons_page.rs
++++ b/crates/rf-app/src/addons_page.rs
+@@ -601,7 +601,11 @@ fn update_now(info: AddonInfo, cx: &mut App) {
+         title,
+         move |t| {
+             let progress = |done: u64, total: u64| (t.on_progress)((total / 1024) as u32, (done / 1024) as u32, None);
+-            install_blocking(&info, &progress, &|| t.cancel.load(Ordering::Relaxed)).map(|_| true).map_err(|e| anyhow::anyhow!(e))
++            if info.id == crate::quick_share::ID && addons::installed(&info.id).is_none() {
++                return Ok(false);
++            }
++            let cancelled = || t.cancel.load(Ordering::Relaxed) || (info.id == crate::quick_share::ID && addons::installed(&info.id).is_none());
++            install_blocking(&info, &progress, &cancelled).map(|_| true).map_err(|e| anyhow::anyhow!(e))
+         },
+         Some(on_done),
+     );
+@@ -677,7 +681,7 @@ fn remove(id: String, cx: &mut App) {
+                     let _ = rpc.call("aria2.shutdown", vec![]);
+                 }
+             }
+-            if let Some(dir) = addons::dir_of(&id) {
++            if id != crate::quick_share::ID && let Some(dir) = addons::dir_of(&id) {
+                 let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                 while std::time::Instant::now() < until && !rf_win::folder_procs::running_in(&dir).is_empty() {
+                     std::thread::sleep(std::time::Duration::from_millis(100));
+@@ -695,6 +699,9 @@ fn remove(id: String, cx: &mut App) {
+             match got {
+                 Ok(()) => {
+                     st.errors.remove(&id);
++                    if id == crate::quick_share::ID && let Ok(mut entries) = WAITING.lock() {
++                        entries.retain(|i| i.id != id);
++                    }
+                 }
+                 Err(e) => {
+                     st.errors.insert(id, format!("{}: {e}", t!("Kaldırılamadı (program açık olabilir)")));
+@@ -1178,6 +1185,16 @@ fn addon_row(info: &AddonInfo, p: &Palette, cx: &mut App) -> AnyElement {
+     // the add-on's own logo when it has come (the web, or the copy kept for no connection), else our symbol for it
+     let mark: AnyElement = match logo(info, cx) {
+         Some(l) => img(l).flex_shrink_0().size(px(36.)).rounded(crate::theme::RADIUS_SM).into_any_element(),
++        None if id == crate::quick_share::ID => div()
++            .flex_shrink_0()
++            .size(px(36.))
++            .flex()
++            .items_center()
++            .justify_center()
++            .rounded(crate::theme::RADIUS_SM)
++            .bg(rgb(0x292929))
++            .child(svg().data(crate::quick_share::GLYPH).size(px(27.)).text_color(rgb(0xfafafa)))
++            .into_any_element(),
+         None => div()
+             .flex_shrink_0()
+             .size(px(36.))
+diff --git a/crates/rf-app/src/i18n_en.rs b/crates/rf-app/src/i18n_en.rs
+index b31fd4ca..0b3508d6 100644
+--- a/crates/rf-app/src/i18n_en.rs
++++ b/crates/rf-app/src/i18n_en.rs
+@@ -693,6 +693,8 @@ pub const EN: &[(&str, &str)] = &[
+     ("Bağla", "Mount"),
+     ("Onar", "Repair"),
+     ("Programı kaldır", "Uninstall"),
++    ("Önce aktarımları tamamlayın, almayı durdurun ve Quick Share uygulamasını kapatın.", "Finish transfers, stop receiving and close Quick Share first."),
++    ("Quick Share yardımcı programı ZIP dosyasında yok.", "The ZIP file is missing the Quick Share helper."),
+     ("Kaldırılamadı (program açık olabilir)", "Could not be removed (the program may be running)"),
+     ("Kaynak kodu:", "Source code:"),
+     ("Bağlantıdan indir…", "Download from a link…"),
+diff --git a/crates/rf-app/src/lib.rs b/crates/rf-app/src/lib.rs
+index f37c7b9f..b7587e82 100644
+--- a/crates/rf-app/src/lib.rs
++++ b/crates/rf-app/src/lib.rs
+@@ -47,6 +47,7 @@ mod donate;
+ mod ferry;
+ mod addons;
+ mod addons_page;
++mod quick_share;
+ mod hyperdownload;
+ mod hd_history;
+ mod downloads_view;
+diff --git a/crates/rf-app/src/quick_share.rs b/crates/rf-app/src/quick_share.rs
+new file mode 100644
+index 00000000..85d2d7be
+--- /dev/null
++++ b/crates/rf-app/src/quick_share.rs
+@@ -0,0 +1,122 @@
++//! Optional Windows community package. Only call the file checks from a worker.
++use std::path::{Path, PathBuf};
++
++pub(crate) const ID: &str = "rfquickshare";
++pub(crate) const GLYPH: &[u8] = include_bytes!("../assets/quick-share.svg");
++pub(crate) const SUPPORTED: bool = cfg!(all(windows, target_arch = "x86_64"));
++const HELPER: &str = "rqs-headless.exe";
++
++fn complete(exe: &Path) -> bool {
++    exe.file_name().is_some_and(|s| s == "rfquickshare.exe") && exe.is_file() && exe.with_file_name(HELPER).is_file()
++}
++
++pub(crate) fn available() -> bool {
++    SUPPORTED && super::addons::program(ID).is_some_and(|p| complete(&p))
++}
++
++// Serialize package changes and launches from the two shortcuts. Do not terminate an ongoing transfer.
++static CHANGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
++
++pub(crate) fn changing(id: &str, dir: &Path) -> Result<Option<std::sync::MutexGuard<'static, ()>>, String> {
++    if id != ID {
++        return Ok(None);
++    }
++    let guard = CHANGE.lock().unwrap_or_else(|e| e.into_inner());
++    if dir.is_dir() && !rf_win::folder_procs::running_in(dir).is_empty() {
++        return Err(crate::t!("Önce aktarımları tamamlayın, almayı durdurun ve Quick Share uygulamasını kapatın.").into());
++    }
++    Ok(Some(guard))
++}
++
++pub(crate) fn check_install(id: &str, staging: &Path) -> bool {
++    id != ID || staging.join(HELPER).is_file()
++}
++
++/// No shell or command-line paths. Re-resolve the current version after the menu was built.
++pub(crate) fn launch(items: Vec<PathBuf>, anchor: Option<([i32; 4], String)>) {
++    let lang = crate::i18n::active().code();
++    let theme = crate::settings::theme_override().code();
++    std::thread::spawn(move || {
++        let result = (|| -> std::io::Result<()> {
++            let _guard = CHANGE.lock().unwrap_or_else(|e| e.into_inner());
++            let Some(exe) = super::addons::program(ID).filter(|p| SUPPORTED && complete(p)) else { return Ok(()) };
++            let mut cmd = std::process::Command::new(exe);
++            cmd.args(["--theme", theme, "--lang", lang]);
++            if let Some((rect, style)) = anchor {
++                // Older packages only understand --anchor. Give newer ones the live panel colours separately.
++                cmd.env("RFQUICKSHARE_DOCK_STYLE", style);
++                cmd.args(["--panel", "--anchor"]).args(rect.map(|x| x.to_string()));
++            }
++            if items.is_empty() {
++                cmd.spawn()?;
++            } else {
++                use std::io::Write;
++                let data = serde_json::to_vec(&items)?;
++                let mut child = cmd.arg("--send-stdin").stdin(std::process::Stdio::piped()).spawn()?;
++                child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?.write_all(&data)?;
++            }
++            Ok(())
++        })();
++        if let Err(e) = result {
++            log::warn!("add-on {ID}: {e}");
++        }
++    });
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn only_a_complete_pair_offers_a_shortcut() {
++        let d = std::env::temp_dir().join(format!("rf-pair-{}", std::process::id()));
++        std::fs::create_dir(&d).unwrap();
++        let exe = d.join("rfquickshare.exe");
++        std::fs::write(&exe, []).unwrap();
++        assert!(!complete(&exe));
++        assert!(check_install("other", &d));
++        assert!(!check_install(ID, &d));
++        std::fs::write(d.join(HELPER), []).unwrap();
++        assert!(complete(&exe));
++        assert!(!complete(&d.join(HELPER)));
++        std::fs::remove_dir_all(d).unwrap();
++    }
++
++    /// Explicit local test only. Never operate on a real profile, or on an existing add-on.
++    #[test]
++    #[ignore = "requires a new temporary profile and the local Quick Share catalogue"]
++    fn quick_share_store_cycle() {
++        let profile = PathBuf::from(std::env::var_os("RUSTYFILES_CONFIG_DIR").unwrap());
++        assert!(profile.is_absolute() && profile.file_name().unwrap().to_string_lossy().starts_with("rfqs-test-"));
++        assert_eq!(super::super::addons::root().unwrap(), profile.join("addons"));
++        assert!(!profile.join("addons").exists());
++        assert!(Path::new(&std::env::var_os("RUSTYFILES_ADDONS_MANIFEST").unwrap()).is_file());
++        use crate::addons;
++        let catalog = addons::fetch_manifest().unwrap();
++        let mut entries = catalog.addons.into_iter().filter(|i| i.id == ID);
++        let mut info = entries.next().unwrap();
++        assert!(entries.next().is_none());
++        assert_eq!(info.maker(), addons::Maker::Community);
++        assert!(info.experimental);
++        assert!(!available());
++        let install = |i: &addons::AddonInfo| addons::install(i, &|_, _| {}, &|| false);
++        let initial = install(&info).unwrap();
++        assert!(available());
++        let path = addons::program(ID).unwrap();
++        std::fs::rename(path.with_file_name(HELPER), path.with_file_name("missing")).unwrap();
++        assert!(!available());
++        std::fs::rename(path.with_file_name("missing"), path.with_file_name(HELPER)).unwrap();
++        let mut bad = info.clone();
++        bad.files.get_mut(addons::arch()).unwrap().sha256 = "bad".into();
++        assert!(install(&bad).is_err());
++        assert_eq!(addons::installed(ID), Some(initial));
++        info.version.push_str(".1");
++        install(&info).unwrap();
++        assert!(available() && !path.exists());
++        addons::remove(ID).unwrap();
++        assert!(!available() && addons::installed(ID).is_none());
++        install(&info).unwrap();
++        assert!(available());
++        addons::remove(ID).unwrap();
++    }
++}

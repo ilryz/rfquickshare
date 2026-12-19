@@ -1,0 +1,6 @@
+/target/
+/helper/target/
+/dist/
+/work/
+/artwork/
+*.log

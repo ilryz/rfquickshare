@@ -1,0 +1,5 @@
+*.svg text eol=lf
+*.patch text eol=lf
+*.patch.in text eol=lf
+*.ico binary
+*.png binary

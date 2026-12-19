@@ -1,0 +1,67 @@
+diff --git a/crates/rf-app/src/ctx_menu.rs b/crates/rf-app/src/ctx_menu.rs
+index f8d288b3..0d418091 100644
+--- a/crates/rf-app/src/ctx_menu.rs
++++ b/crates/rf-app/src/ctx_menu.rs
+@@ -260,16 +260,18 @@ impl FolderView {
+             let st_items = send_items.clone();
+             let st_names = send_names.clone();
+             cx.spawn(async move |_, cx| {
+-                let (tx, rx) = oneshot::channel::<Vec<SendTarget>>();
++                let (tx, rx) = oneshot::channel();
++                let selection = st_items.clone();
+                 std::thread::spawn(move || {
+                     let targets = send_to_targets();
+                     *st_names.lock() = Some(targets.iter().map(|(t, _)| t.name.clone()).collect());
+-                    let _ = tx.send(targets);
++                    let share = crate::quick_share::available() && selection.iter().all(|p| p.is_absolute() && (p.is_file() || p.is_dir()));
++                    let _ = tx.send((targets, share));
+                 });
+-                let targets = rx.await.unwrap_or_default();
++                let (targets, share) = rx.await.unwrap_or_default();
+                 let _ = cx.update(|cx| {
+                     if let Some(m) = st_weak.upgrade() {
+-                        let pending = send_to_items(targets, st_drives, st_items);
++                        let pending = send_to_items(targets, st_drives, st_items, share);
+                         m.update(cx, |m, cx| m.set_pending("sendto", pending, cx));
+                     }
+                 });
+@@ -2703,7 +2705,7 @@ fn send_to_fits(items: &[PathBuf], cx: &App) -> bool {
+ 
+ /// The "Send to" submenu: the SendTo folder's entries, then the removable and network drives, as Explorer's menu has them. A click
+ /// drops the items on the entry (a copy or a link, never a move), on the shell's worker thread.
+-fn send_to_items(targets: Vec<SendTarget>, drives: Vec<(PathBuf, String, L)>, items: Vec<PathBuf>) -> Pending {
++fn send_to_items(targets: Vec<SendTarget>, drives: Vec<(PathBuf, String, L)>, items: Vec<PathBuf>, share: bool) -> Pending {
+     let send = |target: PathBuf, items: Vec<PathBuf>| {
+         move |_: &mut Window, _: &mut App| {
+             let (target, items) = (target.clone(), items.clone());
+@@ -2721,6 +2723,10 @@ fn send_to_items(targets: Vec<SendTarget>, drives: Vec<(PathBuf, String, L)>, it
+             Item::action(t.name, picture, send(t.path, items.clone()))
+         })
+         .collect();
++    if share {
++        let selection = items.clone();
++        out.insert(0, Item::action("Quick Share", MenuIcon::Svg(crate::quick_share::GLYPH), move |_, _| crate::quick_share::launch(selection.clone(), None)));
++    }
+     if !drives.is_empty() {
+         if !out.is_empty() {
+             out.push(Item::Separator);
+diff --git a/crates/rf-app/src/fluent_menu.rs b/crates/rf-app/src/fluent_menu.rs
+index 73b0db50..8d543d10 100644
+--- a/crates/rf-app/src/fluent_menu.rs
++++ b/crates/rf-app/src/fluent_menu.rs
+@@ -33,6 +33,7 @@ pub type Run = Rc<dyn Fn(&mut Window, &mut App)>;
+ #[derive(Clone)]
+ pub enum MenuIcon {
+     None,
++    Svg(&'static [u8]),
+     Lucide(L),
+     Tinted(L, Hsla),
+     Image(Arc<RenderImage>),
+@@ -1823,6 +1824,7 @@ fn row_content(
+ ) -> AnyElement {
+     let icon_el: AnyElement = match icon {
+         MenuIcon::None => div().into_any_element(),
++        MenuIcon::Svg(bytes) => svg().data(bytes).size(icon_size()).text_color(if enabled { p.text } else { p.text_tertiary }).into_any_element(),
+         MenuIcon::Lucide(l) => {
+             let tint = (!original_icons && explorer_context).then(|| explorer_icon_color(l, p.dark)).flatten();
+             lucide_menu_icon(l, explorer_context, original_icons, tint)

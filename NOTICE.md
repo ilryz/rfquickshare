@@ -1,0 +1,12 @@
+# Quick Share for RustyFiles · community preview
+
+Independent implementation. Google and the RustyFiles project have not endorsed this package. The name Quick Share describes interoperability with the sharing feature on Android. No Google installer, artwork or SDK is included.
+
+* The panel and the modified headless helper are distributed here under GPL-3.0-only. The GPL text is in LICENSE. The two programs communicate through local pipes.
+* The helper contains the Rust core from [rquickshare](https://github.com/asulwer/rquickshare/tree/baf7df333b9ea60b87f0adddea670e683beb55af) by its contributors, including martichou and asulwer. The modified workspace and headless entry point were prepared on 2026-12-19. Changes include a JSON Lines controller, acceptance, timed and continuous receive modes, staged downloads, no-overwrite publication, cancellation, progress, QR discovery and tests. The original authors' source notices are retained.
+* The panel links the MIT-licensed [rf-glass](https://github.com/gelenmedya/rustyfiles/tree/3334262b7e1ab54021022041482d5ea3ea5ec54f/crates/rf-glass) and adapts RustyFiles' Control Centre palette, frame positioning, spring and accent calculations under the same license. See RustyFiles-LICENSE.txt.
+* Parts of the client adapter and build configuration derive from RustyFiles and the author's earlier Windows prototype. See RustyFiles-LICENSE.txt. The separate patches under integration are proposed under the RustyFiles MIT license. No rquickshare code is linked into RustyFiles.
+* The phone and two arrows are an original project glyph. The matching SVG supplied in the RustyFiles patches is also offered under the MIT license. This community project is independent of Google and Samsung.
+* The binary ZIP includes a dependency inventory, license texts and supplementary attributions. The [v0.5.0 release](https://github.com/ilryz/rfquickshare/releases/tag/v0.5.0) provides rfquickshare-0.5.0-source.zip with both programs and build instructions and rfquickshare-0.5.0-dependencies.zip with Windows x64 dependency sources. The latter includes the unmodified option-ext 0.2.0 crate under MPL-2.0. Files ending in .crate are gzip-compressed tar archives. The git directory holds the relevant crates from the pinned upstream revisions.
+
+This software comes without warranty. Do not rely on a device name alone. Check the code with the other person before accepting a transfer.
