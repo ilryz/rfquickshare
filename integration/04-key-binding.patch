@@ -1,0 +1,598 @@
+diff --git a/crates/rf-app/src/actions.rs b/crates/rf-app/src/actions.rs
+index 81aef867a958fe13dd7a295c4cb010e60c7ad571..fd2b1c9d97765749b00c2f9da9df9f33ff428cd9 100644
+--- a/crates/rf-app/src/actions.rs
++++ b/crates/rf-app/src/actions.rs
+@@ -222,6 +222,10 @@ fn bind_user(cx: &mut App) {
+             continue;
+         }
+         let name = if action.contains("::") { action.to_string() } else { format!("rustyfiles::{action}") };
++        // A system-wide binding is dispatched only by WM_HOTKEY, even in a folder.
++        if short_name(&name) == crate::keymap_editor::SHARE_ACTION {
++            continue;
++        }
+         match cx.build_action(&name, None) {
+             Ok(a) => match user_binding(keys, a, cx) {
+                 Ok(b) => bindings.push(b),
+diff --git a/crates/rf-app/src/addons_page.rs b/crates/rf-app/src/addons_page.rs
+index 8abaf9c634c1056477ea308f15c8da7bd8116e4d..9a9c1ad03ce00a48ac59b99782bac5f16f6f69c4 100644
+--- a/crates/rf-app/src/addons_page.rs
++++ b/crates/rf-app/src/addons_page.rs
+@@ -868,6 +868,7 @@ fn remove(id: String, cx: &mut App) {
+             }
+             if share_gone {
+                 crate::settings::update(cx, |s| s.dock_cc_addons.retain(|entry| entry != crate::quick_share::ID));
++                crate::keymap_editor::reset("OpenQuickShare", cx);
+                 crate::quick_share::refresh(cx);
+             }
+             // (a terminal that is gone is not left as the one chosen: back to the automatic choice)
+@@ -1292,6 +1293,27 @@ fn addon_settings(id: &str, info: Option<&AddonInfo>, p: &Palette, cx: &mut App)
+     let mut out = Vec::new();
+     match id {
+         crate::quick_share::ID => {
++            use crate::keymap_editor as keys;
++            use rf_ui::FluentBuilder as _;
++            let name = keys::SHARE_ACTION;
++            let capture = keys::capturing(cx).as_deref() == Some(name);
++            let custom = keys::custom_keys(name, cx).filter(|k| !keys::is_cleared(k));
++            let label = if capture { t!("Tuşlara basın…").to_string() } else {
++                custom.as_deref().map(keys::pretty).unwrap_or_else(|| t!("Seç").to_string())
++            };
++            let controls = h_flex().gap_2()
++                .child(action("share-bind", p, label, false, move |w, cx| {
++                    keys::start(name.into(), cx);
++                    w.refresh();
++                }))
++                .when(custom.is_some(), |row| row.child(action("share-reset", p, "↺", false, move |w, cx| {
++                    keys::reset(name, cx);
++                    w.refresh();
++                })));
++            let clash = keys::share_conflict(cx).or_else(crate::share_hotkey::problem);
++            out.push(card(p, L::Keyboard, &format!("Quick Share · Windows · {}", t!("Klavye kısayolları")),
++                clash.as_deref().or(Some(t!("Bir kısayol seçin. Esc ile vazgeçin, Delete ile kaldırın."))),
++                controls.into_any_element()));
+             let on = cx.global::<crate::settings::Settings>().dock_cc_addons.iter().any(|entry| entry == id);
+             let island = crate::settings_nav::Sub::DockRight;
+             let controls = h_flex().gap_2().items_center()
+diff --git a/crates/rf-app/src/folder_view.rs b/crates/rf-app/src/folder_view.rs
+index 12af03f08cd400f7f87f51d7fd635fc9bf855c82..96e8bd1e0c95aafc1e2b9e37b737207f65aba5d2 100644
+--- a/crates/rf-app/src/folder_view.rs
++++ b/crates/rf-app/src/folder_view.rs
+@@ -9616,6 +9616,24 @@ impl FolderView {
+         false
+     }
+ 
++    /// Never substitute the focused row or a hovered item for an explicit selection.
++    pub(crate) fn share_selection(&self, window: &Window) -> Vec<PathBuf> {
++        if self.renaming.is_some() || !self.focus.is_focused(window) {
++            return Vec::new();
++        }
++        if matches!(self.location(), Location::Home) {
++            return sorted_recent_paths(&self.recent_selected);
++        }
++        if !parent_backspace_list(self.location()) {
++            return Vec::new();
++        }
++        let paths = self.marked_paths();
++        if paths.len() != self.selected.len() || paths.iter().any(|p| !p.is_absolute()) {
++            return Vec::new();
++        }
++        paths
++    }
++
+     pub fn selection_paths(&self) -> Vec<PathBuf> {
+         // Checked recent items on Home count as the selection regardless of `home_recent_own_menu`
+         // so commands like copy act on the whole checked group.
+diff --git a/crates/rf-app/src/i18n_en.rs b/crates/rf-app/src/i18n_en.rs
+index 0d0f139186ad8bf22c22a99e56ba97220978aa14..3c284b332a615e1426b164bb706509753da8321d 100644
+--- a/crates/rf-app/src/i18n_en.rs
++++ b/crates/rf-app/src/i18n_en.rs
+@@ -918,6 +918,7 @@ pub const EN: &[(&str, &str)] = &[
+     ("Programı kaldır", "Uninstall"),
+     ("Önce aktarımları tamamlayın, almayı durdurun ve Quick Share uygulamasını kapatın.", "Finish transfers, stop receiving and close Quick Share first."),
+     ("Quick Share ayarları", "Quick Share settings"),
++    ("Bir kısayol seçin. Esc ile vazgeçin, Delete ile kaldırın.", "Choose a shortcut. Press Esc to cancel or Delete to clear it."),
+     ("Quick Share yardımcı programı ZIP dosyasında yok.", "The ZIP file is missing the Quick Share helper."),
+     ("Kaldırılamadı (program açık olabilir)", "Could not be removed (the program may be running)"),
+     ("Kaynak kodu:", "Source code:"),
+diff --git a/crates/rf-app/src/keymap_editor.rs b/crates/rf-app/src/keymap_editor.rs
+index f2c4e41f62c71ae6953d93d0c2d0f5ada0d5520d..f966dca621498e381ecd88588b52ff33bd06a171 100644
+--- a/crates/rf-app/src/keymap_editor.rs
++++ b/crates/rf-app/src/keymap_editor.rs
+@@ -12,6 +12,57 @@ use gpui::*;
+ pub struct KeyCapture(pub Option<(String, std::time::Instant)>);
+ impl Global for KeyCapture {}
+ 
++pub(crate) const SHARE_ACTION: &str = "OpenQuickShare";
++// Keep a modified letter in the settings by its Latin virtual key. GPUI
++// reports the layout letter instead on some keyboards (Q becomes Й).
++fn share_keys_on(keys: &str, recording: bool, letter: impl Fn(u8) -> Option<char>) -> String {
++    let Some((mods, key)) = keys.rsplit_once('-') else { return keys.into() };
++    if !mods.split('-').any(|m| matches!(m, "ctrl" | "alt" | "win")) || key.chars().count() != 1 {
++        return keys.into();
++    }
++    for vk in b'A'..=b'Z' {
++        let Some(local) = letter(vk).filter(|c| !c.is_ascii()) else { continue };
++        let latin = (vk as char).to_ascii_lowercase();
++        let (from, to) = if recording { (local, latin) } else { (latin, local) };
++        if key.to_lowercase() == from.to_lowercase().to_string() {
++            return format!("{mods}-{to}");
++        }
++    }
++    keys.into()
++}
++
++pub(crate) fn share_keys(keys: &str, recording: bool) -> String {
++    #[cfg(windows)]
++    let letter = rf_win::keys::layout_letter;
++    #[cfg(not(windows))]
++    let letter = |_| None;
++    share_keys_on(keys, recording, letter)
++}
++
++struct ShareConflict(Option<String>);
++impl Global for ShareConflict {}
++
++pub(crate) fn share_conflict(cx: &App) -> Option<String> {
++    cx.try_global::<ShareConflict>().and_then(|c| c.0.clone())
++}
++
++// The add-on's card shows just one command. Check against the same commands as the
++// shortcut editor before inserting a key, or a previous custom binding would be lost.
++fn occupied(key: &str, cx: &App) -> Option<String> {
++    let mut entries = crate::command_palette::shortcut_entries();
++    entries.push(("Quick Share", "", SHARE_ACTION.into()));
++    let clashes = conflicts(&entries, &|a| {
++        if a == SHARE_ACTION { Some(key.to_owned()) } else { custom_keys(a, cx) }
++    });
++    clashes.get(SHARE_ACTION).map(|s| (*s).to_string()).or_else(|| {
++        let s = cx.global::<crate::settings::Settings>();
++        s.keybindings.pairs().find(|(k, a)| a.rsplit("::").next() != Some(SHARE_ACTION) && share_keys(k, true) == key)
++            .map(|(_, a)| a.to_owned())
++            .or_else(|| (s.quick_search && s.quick_search_keys == key).then(|| crate::t!("Hızlı arama").to_owned()))
++            .or_else(|| (s.usb_stop_hotkey && s.usb_stop_hotkey_keys == key).then(|| "USB".to_owned()))
++    })
++}
++
+ const MODIFIER_KEYS: [&str; 6] = ["control", "shift", "alt", "platform", "function", ""];
+ 
+ /// GPUI keystroke string (`ctrl-shift-k`) from a keystroke, or `None` for a modifier-only press.
+@@ -105,7 +156,7 @@ pub fn init(cx: &mut App) {
+         // Delete or Backspace alone: the command keeps no shortcut at all (not for a global hotkey's); one that has none gets the
+         // key itself (issue 6080)
+         let none = has_no_keys(&action, cx.global::<crate::settings::Settings>().keybindings.keys_of(&action));
+-        let clear = !quick_search && !usb_stop && !none && matches!(ev.keystroke.key.as_str(), "delete" | "backspace") && !ev.keystroke.modifiers.modified();
++        let clear = !quick_search && !usb_stop && (!none || action == SHARE_ACTION) && matches!(ev.keystroke.key.as_str(), "delete" | "backspace") && !ev.keystroke.modifiers.modified();
+         let Some(keys) = (if clear { Some(cleared_key(&action)) } else { keys_of(&ev.keystroke) }) else { return };
+         cx.global_mut::<KeyCapture>().0 = None;
+         if quick_search {
+@@ -122,6 +173,17 @@ pub fn init(cx: &mut App) {
+             window.refresh();
+             return;
+         }
++        let keys = if action == SHARE_ACTION && !clear { share_keys(&keys, true) } else { keys };
++        if action == SHARE_ACTION && !clear {
++            let error = occupied(&keys, cx).map(|other| format!("{} {other}", crate::t!("Aynı kısayol:")))
++                .or_else(|| crate::share_hotkey::try_hold(&keys).err());
++            if let Some(message) = error {
++                cx.set_global(ShareConflict(Some(message)));
++                crate::share_hotkey::sync(cx);
++                window.refresh();
++                return;
++            }
++        }
+         crate::settings::update(cx, |s| {
+             // one custom shortcut per command; keys another command has too are kept by both (issue 5006)
+             s.keybindings.record(&keys, &action);
+@@ -157,6 +219,9 @@ pub fn clear(action: &str, cx: &mut App) {
+ }
+ 
+ pub fn start(action: String, cx: &mut App) {
++    if action == SHARE_ACTION {
++        cx.set_global(ShareConflict(None));
++    }
+     let quick_search = action == crate::quick_search::CAPTURE_ACTION;
+     let usb_stop = action == crate::usb_hotkey::CAPTURE_ACTION;
+     // recording a global shortcut was given up for another command: it comes back
+@@ -167,10 +232,14 @@ pub fn start(action: String, cx: &mut App) {
+         crate::usb_hotkey::resync(cx);
+     }
+     let started = std::time::Instant::now();
+-    if quick_search || usb_stop {
++    let share = action == SHARE_ACTION;
++    let resume_share = !share && capturing(cx).as_deref() == Some(SHARE_ACTION);
++    if quick_search || usb_stop || share {
+         // the current global shortcut would swallow the keys being recorded
+         if quick_search {
+             crate::quick_search::release_for_capture();
++        } else if share {
++            crate::share_hotkey::release();
+         } else {
+             crate::usb_hotkey::release_for_capture();
+         }
+@@ -185,6 +254,8 @@ pub fn start(action: String, cx: &mut App) {
+                     cx.global_mut::<KeyCapture>().0 = None;
+                     if quick_search {
+                         crate::quick_search::resync(cx);
++                    } else if share {
++                        crate::share_hotkey::sync(cx);
+                     } else {
+                         crate::usb_hotkey::resync(cx);
+                     }
+@@ -195,6 +266,9 @@ pub fn start(action: String, cx: &mut App) {
+         .detach();
+     }
+     cx.global_mut::<KeyCapture>().0 = Some((action, started));
++    if resume_share {
++        crate::share_hotkey::sync(cx);
++    }
+ }
+ 
+ /// Ends a recording without a new shortcut. A global shortcut that was let go for it (`start`) comes back.
+@@ -207,6 +281,9 @@ pub fn cancel(cx: &mut App) {
+     if action == crate::usb_hotkey::CAPTURE_ACTION {
+         crate::usb_hotkey::resync(cx);
+     }
++    if action == SHARE_ACTION {
++        crate::share_hotkey::sync(cx);
++    }
+ }
+ 
+ pub fn capturing(cx: &App) -> Option<String> {
+@@ -410,6 +487,12 @@ fn conflicts_on(entries: &[(&'static str, &'static str, String)], custom: &dyn F
+ }
+ 
+ pub fn reset(action: &str, cx: &mut App) {
++    if action == SHARE_ACTION {
++        cx.set_global(ShareConflict(None));
++        if capturing(cx).as_deref() == Some(action) {
++            cx.global_mut::<KeyCapture>().0 = None;
++        }
++    }
+     let action = action.to_string();
+     crate::settings::update(cx, |s| s.keybindings.remove(&action));
+     crate::actions::rebind(cx);
+@@ -419,6 +502,30 @@ pub fn reset(action: &str, cx: &mut App) {
+ mod tests {
+     use super::pretty;
+ 
++    #[test]
++    fn share_shortcut_roundtrips_between_russian_and_latin_layouts() {
++        let ru = |v| match v { b'Q' => Some('Й'), b'C' => Some('С'), _ => None };
++        let keys = super::share_keys_on("ctrl-shift-Й", true, ru);
++        assert_eq!(keys, "ctrl-shift-q");
++        assert_eq!(super::share_keys_on("ctrl-shift-й", true, ru), keys);
++        assert_eq!(super::share_keys_on(&keys, false, ru), "ctrl-shift-Й");
++        assert_eq!(super::share_keys_on(&keys, false, |_| None), keys);
++        assert_eq!(super::share_keys_on("ctrl-С", true, ru), "ctrl-c");
++        for key in ["q", "shift-q", "ctrl-f6", "none:OpenQuickShare", "ctrl--"] {
++            assert_eq!(super::share_keys_on(key, false, ru), key);
++        }
++    }
++
++    #[test]
++    fn sharing_is_unbound_until_assigned_and_clearing_does_not_conflict() {
++        let entries = [("Quick Share", "", "OpenQuickShare".into()), ("Copy", "Ctrl+C", "CopyItems".into())];
++        let clashes = |key: &str| super::conflicts_on(&entries, &|a| (a == "OpenQuickShare").then(|| key.to_owned()), &|_| None);
++        assert!(super::conflicts_on(&entries, &|_| None, &|_| None).is_empty());
++        assert_eq!(clashes("ctrl-c").get("OpenQuickShare"), Some(&"Copy"));
++        assert!(clashes("ctrl-alt-q").is_empty());
++        assert!(super::conflicts_on(&entries, &|a| Some(super::cleared_key(a)), &|_| None).is_empty());
++    }
++
+     /// Issue 1300: a command's shortcut can be taken away (Delete while recording): shown as a dash, and never bound to a key.
+     #[test]
+     fn a_cleared_shortcut_shows_as_a_dash_and_binds_nothing() {
+diff --git a/crates/rf-app/src/lib.rs b/crates/rf-app/src/lib.rs
+index 914d415481674eb418b402cfc5bda49dcdb80f4f..bfeccba09c9fad24e116c7304fc5d790d68376a6 100644
+--- a/crates/rf-app/src/lib.rs
++++ b/crates/rf-app/src/lib.rs
+@@ -54,6 +54,16 @@ mod addon_look;
+ mod addons;
+ mod addons_page;
+ mod quick_share;
++#[cfg(windows)]
++mod share_hotkey;
++#[cfg(not(windows))]
++mod share_hotkey {
++    pub fn init(_: &mut gpui::App) {}
++    pub fn sync(_: &gpui::App) {}
++    pub fn release() {}
++    pub fn problem() -> Option<String> { None }
++    pub fn try_hold(_: &str) -> Result<(), String> { Err(String::new()) }
++}
+ mod hyperdownload;
+ #[cfg(windows)]
+ mod hyperdrive;
+@@ -2373,6 +2383,7 @@ pub fn main() {
+         last_window::start_gpu_log();
+         quick_search::init(cx);
+         usb_hotkey::init(cx);
++        share_hotkey::init(cx);
+         // GPUI would quit by itself when the last window closes (QuitMode::Default on Windows):
+         // that cut running copies in half and makes background mode impossible. We decide.
+         cx.set_quit_mode(QuitMode::Explicit);
+diff --git a/crates/rf-app/src/quick_share.rs b/crates/rf-app/src/quick_share.rs
+index 532f7605702bb15dbed1328993e4109f05d3a5f0..32586e3ee296fea5226cb131d32c2dfb4c0192dd 100644
+--- a/crates/rf-app/src/quick_share.rs
++++ b/crates/rf-app/src/quick_share.rs
+@@ -23,6 +23,7 @@ pub(crate) fn refresh(cx: &mut gpui::App) {
+         let ready = cx.background_spawn(async { available() }).await;
+         cx.update(|cx| {
+             if crate::addons::CHANGES.load(Ordering::Relaxed) == stamp && AVAILABLE.swap(ready, Ordering::Relaxed) != ready {
++                crate::share_hotkey::sync(cx);
+                 cx.refresh_windows();
+             }
+         });
+@@ -79,6 +80,16 @@ pub(crate) fn launch(_: Vec<PathBuf>, _: Option<([i32; 4], String)>) {}
+ /// No shell or command-line paths. Re-resolve the current version after the menu was built.
+ #[cfg(windows)]
+ pub(crate) fn launch(items: Vec<PathBuf>, anchor: Option<([i32; 4], String)>) {
++    launch_inner(items, anchor, false);
++}
++
++#[cfg(windows)]
++pub(crate) fn from_shortcut(items: Vec<PathBuf>) {
++    launch_inner(items, None, true);
++}
++
++#[cfg(windows)]
++fn launch_inner(items: Vec<PathBuf>, anchor: Option<([i32; 4], String)>, shortcut: bool) {
+     let lang = crate::i18n::active().code();
+     let theme = crate::settings::theme_override().code();
+     let source = rf_win::window::rect_of(rf_win::window::foreground());
+@@ -100,6 +111,10 @@ pub(crate) fn launch(items: Vec<PathBuf>, anchor: Option<([i32; 4], String)>) {
+                 cmd.env("RUSTYFILES_LOOK", path);
+             }
+             cmd.env("RFQUICKSHARE_DOCK_STYLE", style);
++            // Older packages safely ignore this hint. The normal Dock launcher can resume a draft.
++            if shortcut && items.is_empty() {
++                cmd.env("RFQUICKSHARE_OPEN_HOME", "1");
++            }
+             if let Some([l, t, r, b]) = source {
+                 cmd.env("RFQUICKSHARE_SOURCE_POINT", format!("{},{}", l.midpoint(r), t.midpoint(b)));
+             }
+diff --git a/crates/rf-app/src/share_hotkey.rs b/crates/rf-app/src/share_hotkey.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b724a8be670f0554ab16e09ba693e5b0f733e6c
+--- /dev/null
++++ b/crates/rf-app/src/share_hotkey.rs
+@@ -0,0 +1,145 @@
++//! Explicit opt-in from the add-on card. Only the main process owns the add-on slot.
++use crate::{keymap_editor as keys, quick_share, settings::Settings, t};
++use gpui::App;
++use rf_win::hotkey::{self, HotkeyError};
++use std::sync::Mutex;
++
++static HELD: Mutex<(Option<String>, Option<HotkeyError>)> = Mutex::new((None, None));
++
++fn explain(error: &HotkeyError) -> String {
++    match error {
++        HotkeyError::Taken => t!("Bu kısayolu başka bir uygulama kullanıyor (ChatGPT, Gemini, PowerToys…): başka bir kısayol seçin"),
++        HotkeyError::Invalid => t!("Bu kısayol kullanılamıyor: Ctrl, Alt, Shift ya da Win ile bir tuş seçin"),
++    }.to_string()
++}
++
++pub(crate) fn problem() -> Option<String> {
++    HELD.lock().unwrap().1.as_ref().map(explain)
++}
++
++fn valid(key: &str) -> bool {
++    // Shift alone would swallow ordinary capital letters and punctuation system-wide.
++    key.split('-').any(|m| matches!(m, "ctrl" | "alt" | "win")) && hotkey::parse(key).is_some()
++}
++
++fn hold(want: Option<String>) -> Result<(), HotkeyError> {
++    let mut held = HELD.lock().unwrap();
++    if held.0 == want && held.1.is_none() {
++        return Ok(());
++    }
++    let result = if want.as_deref().is_some_and(|k| !valid(k)) {
++        let _ = hotkey::set_addon(None);
++        Err(HotkeyError::Invalid)
++    } else {
++        hotkey::set_addon(want.as_deref())
++    };
++    *held = (want, result.clone().err());
++    result
++}
++
++pub(crate) fn release() {
++    let _ = hold(None);
++}
++
++pub(crate) fn try_hold(key: &str) -> Result<(), String> {
++    if !crate::quick_search::hotkey_owner() {
++        return Err(t!("İki uygulama aynı tuşu dinlemesin diye sistem geneli kısayol başlatılmadı").to_string());
++    }
++    hold(Some(key.to_owned())).map_err(|e| explain(&e))
++}
++
++pub(crate) fn sync(cx: &App) {
++    if !crate::quick_search::hotkey_owner() || !quick_share::ready() || keys::capturing(cx).as_deref() == Some(keys::SHARE_ACTION) {
++        release();
++        return;
++    }
++    let want = keys::custom_keys(keys::SHARE_ACTION, cx).filter(|k| !keys::is_cleared(k));
++    let _ = hold(want);
++}
++
++fn matches_foreground(pressed: isize, current: isize, candidate: isize) -> bool {
++    pressed != 0 && current == pressed && pressed == candidate
++}
++
++fn dispatch(pressed: isize, cx: &mut App) {
++    let active = matches!(&*HELD.lock().unwrap(), (Some(_), None));
++    if !active || keys::capturing(cx).is_some() || !quick_share::ready() {
++        return;
++    }
++    // Never use the last active tab when the user has switched to another app.
++    let current = rf_win::window::foreground();
++    let mut items = Vec::new();
++    if current == pressed && pressed != 0 {
++        for (handle, ws) in crate::workspace::open_workspaces(cx) {
++            let Some(ws) = ws.upgrade() else { continue };
++            if let Ok(Some(selection)) = handle.update(cx, |_, window, cx| {
++                if !matches_foreground(pressed, current, crate::look::window::hwnd_of(window)) || ws.read(cx).is_picker() {
++                    return None;
++                }
++                Some(ws.read(cx).active_view().read(cx).share_selection(window))
++            }) {
++                items = selection;
++                break;
++            }
++        }
++    }
++    quick_share::from_shortcut(items);
++}
++
++pub(crate) fn init(cx: &mut App) {
++    if !crate::quick_search::hotkey_owner() || !quick_share::SUPPORTED {
++        return;
++    }
++    let (tx, mut rx) = futures::channel::mpsc::unbounded::<isize>();
++    hotkey::set_addon_handler(move || {
++        let _ = tx.unbounded_send(rf_win::window::foreground());
++    });
++    cx.spawn(async move |cx| {
++        use futures::StreamExt;
++        while let Some(pressed) = rx.next().await {
++            cx.update(|cx| dispatch(pressed, cx));
++        }
++    }).detach();
++    cx.observe_global::<Settings>(|cx| sync(cx)).detach();
++    quick_share::refresh(cx);
++    sync(cx);
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn only_the_same_foreground_window_can_supply_a_selection() {
++        assert!(matches_foreground(1, 1, 1));
++        assert!(!matches_foreground(1, 1, 2));
++        assert!(!matches_foreground(1, 2, 1));
++        assert!(!matches_foreground(0, 0, 0));
++    }
++
++    #[test]
++    fn global_shortcut_cannot_take_ordinary_typing() {
++        for k in ["q", "shift-q", "shift-1", "none:OpenQuickShare", "ctrl-escape"] {
++            assert!(!valid(k));
++        }
++        assert!(valid("ctrl-shift-q"));
++    }
++
++    #[test]
++    fn windows_conflict_restore_change_and_disable() {
++        let old = "ctrl-alt-shift-f20";
++        let other = "ctrl-alt-shift-f21";
++        hold(Some(old.into())).unwrap();
++        release();
++        hotkey::set_second(Some(other)).unwrap();
++        assert_eq!(hold(Some(other.into())), Err(HotkeyError::Taken));
++        hold(Some(old.into())).unwrap();
++        assert_eq!(hotkey::set_third(Some(old)), Err(HotkeyError::Taken));
++        hotkey::set_second(None).unwrap();
++        hold(Some(other.into())).unwrap();
++        hotkey::set_third(Some(old)).unwrap();
++        release();
++        hotkey::set_third(Some(other)).unwrap();
++        hotkey::set_third(None).unwrap();
++    }
++}
+diff --git a/crates/rf-win/src/hotkey.rs b/crates/rf-win/src/hotkey.rs
+index 40089bd039d4efafaed62146833ffcd2a8fa9c88..fc550a78a91cd95516e90ab8214367685247196a 100644
+--- a/crates/rf-win/src/hotkey.rs
++++ b/crates/rf-win/src/hotkey.rs
+@@ -1,5 +1,5 @@
+-//! Two global keyboard shortcuts (RegisterHotKey) on one hidden window: the first for the quick
+-//! search, the second for stopping/resuming a USB drive (#3065). Each works whichever app is in
++//! Global keyboard shortcuts (RegisterHotKey) on one hidden window.
++//! Each works whichever app is in
+ //! front. They live on a thread of their own, because a hotkey belongs to the thread that
+ //! registered it and arrives as WM_HOTKEY in that thread's queue.
+ 
+@@ -21,9 +21,11 @@ use windows::core::w;
+ const ID: i32 = 0x5251; // "RQ"
+ const ID_SECOND: i32 = 0x5252; // "RR"
+ const ID_THIRD: i32 = 0x5253; // "RS"
++const ID_ADDON: i32 = 0x5254;
+ const WM_SET: u32 = WM_APP + 31;
+ const WM_SET_SECOND: u32 = WM_APP + 32;
+ const WM_SET_THIRD: u32 = WM_APP + 33;
++const WM_SET_ADDON: u32 = WM_APP + 34;
+ 
+ /// Why a shortcut can't be the hotkey.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -46,6 +48,8 @@ struct Hotkey {
+     /// see it (a program running as administrator is in front).
+     pending_third: Mutex<Option<(Option<(HOT_KEY_MODIFIERS, u32)>, Sender<Result<(), HotkeyError>>)>>,
+     on_press_third: Mutex<Option<Box<dyn Fn() + Send>>>,
++    pending_addon: Mutex<Option<(Option<(HOT_KEY_MODIFIERS, u32)>, Sender<Result<(), HotkeyError>>)>>,
++    on_press_addon: Mutex<Option<Box<dyn Fn() + Send>>>,
+ }
+ 
+ fn hotkey() -> &'static Hotkey {
+@@ -78,6 +82,8 @@ fn hotkey() -> &'static Hotkey {
+             on_press_second: Mutex::new(None),
+             pending_third: Mutex::new(None),
+             on_press_third: Mutex::new(None),
++            pending_addon: Mutex::new(None),
++            on_press_addon: Mutex::new(None),
+         }
+     })
+ }
+@@ -120,6 +126,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
+             apply_pending(hwnd, ID_THIRD, &hotkey().pending_third);
+             LRESULT(0)
+         }
++        WM_HOTKEY if wp.0 as i32 == ID_ADDON => {
++            if let Some(f) = hotkey().on_press_addon.lock().as_ref() {
++                f();
++            }
++            LRESULT(0)
++        }
++        WM_SET_ADDON => {
++            apply_pending(hwnd, ID_ADDON, &hotkey().pending_addon);
++            LRESULT(0)
++        }
+         WM_SET => {
+             apply_pending(hwnd, ID, &hotkey().pending);
+             LRESULT(0)
+@@ -211,6 +227,15 @@ fn scanned_key(scan: i16, mods: HOT_KEY_MODIFIERS) -> Option<(HOT_KEY_MODIFIERS,
+     Some((mods, (scan & 0xFF) as u32))
+ }
+ 
++/// Independent slot for an optional add-on shortcut on the existing hotkey thread.
++pub fn set_addon_handler(f: impl Fn() + Send + 'static) {
++    *hotkey().on_press_addon.lock() = Some(Box::new(f));
++}
++
++pub fn set_addon(keys: Option<&str>) -> Result<(), HotkeyError> {
++    set_on(&hotkey().pending_addon, WM_SET_ADDON, keys)
++}
++
+ /// "alt-space" → (MOD_ALT, VK_SPACE). A modifier is required (a bare key would be taken from
+ /// every app).
+ pub fn parse(keys: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
+diff --git a/crates/rf-win/src/keys.rs b/crates/rf-win/src/keys.rs
+index ace674d0a94ddf72345605d393ebd26b5c20bf9d..24ddbf1e6ad182314411a68cd8581e667c8c4643 100644
+--- a/crates/rf-win/src/keys.rs
++++ b/crates/rf-win/src/keys.rs
+@@ -10,6 +10,14 @@ pub fn left_button_down() -> bool {
+     (unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } as u16 & 0x8000) != 0
+ }
+ 
++/// GPUI on Windows uses MAPVK_VK_TO_CHAR and lowercases ASCII only.
++/// Match that spelling, including the uppercase letter in a Cyrillic layout.
++pub fn layout_letter(vk: u8) -> Option<char> {
++    use windows::Win32::UI::Input::KeyboardAndMouse::MAPVK_VK_TO_CHAR;
++    let value = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_CHAR) };
++    char::from_u32(value & 0xffff).filter(|c| c.is_alphabetic()).map(|c| c.to_ascii_lowercase())
++}
++
+ /// Character the current keyboard layout produces for `vk` with Shift held, if printable.
+ pub fn shifted_char(vk: u16) -> Option<String> {
+     let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) };

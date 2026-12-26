@@ -6,7 +6,7 @@ $dist=Join-Path $root dist
 if ($SideBySide) {
     $manifest=Get-Content -LiteralPath "$dist\addons.local.json" -Raw | ConvertFrom-Json -AsHashtable
     $addon=@($manifest.addons | Where-Object id -eq 'rfquickshare')
-    if ($addon.Count -ne 1 -or $addon[0].version -notmatch '^\d+\.\d+\.\d+$') {throw 'Unexpected catalogue'}
+    if ($addon.Count -ne 1 -or $addon[0].version -notmatch '^\d+\.\d+\.\d+(-preview\.\d+)?$') {throw 'Unexpected catalogue'}
     $version=$addon[0].version
     $dest=Join-Path $dist "Preview-$version"
     $null=New-Item -ItemType Directory -Force -Path $dest

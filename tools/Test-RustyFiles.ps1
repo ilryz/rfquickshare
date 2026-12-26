@@ -13,9 +13,9 @@ try {
     $env:RUSTYFILES_MULTI_INSTANCE='1'
     $env:RUSTYFILES_NO_DOCK='1'
     $env:RUSTYFILES_ADDONS_MANIFEST=$manifest
-    cargo +1.100.1 test -p rf-app --release --locked --lib -- quick_share:: settings_reset:: dock::cc_model:: dock::control:: dock::control_centre:: dock_page::tests:: addons::tests:: addons_page::tests:: ctx_menu:: fluent_menu:: i18n::tests:: settings::tests:: --test-threads=1
+    & .\scripts\cargo-guard.cmd +1.100.1 test -p rf-app --release --locked --lib -- addon_look:: share_hotkey:: keymap_editor::tests:: actions::tests:: quick_share:: settings_reset:: dock::cc_model:: dock::control:: dock::control_centre:: dock_page::tests:: addons::tests:: addons_page::tests:: ctx_menu:: fluent_menu:: i18n::tests:: settings::tests:: --test-threads=1
     if ($LASTEXITCODE) {throw 'Unit tests failed'}
-    cargo +1.100.1 test -p rf-app --release --locked --lib quick_share_store_cycle -- --ignored
+    & .\scripts\cargo-guard.cmd +1.100.1 test -p rf-app --release --locked --lib quick_share_store_cycle -- --ignored
     if ($LASTEXITCODE) {throw 'Store cycle failed'}
 } finally {
     Pop-Location

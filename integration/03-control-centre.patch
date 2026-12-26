@@ -1,84 +1,111 @@
 diff --git a/crates/rf-app/src/addons_page.rs b/crates/rf-app/src/addons_page.rs
-index c8fa8158..5e25aa6b 100644
+index 1fade318d5f4baf6da3d8cb383496987aa8a99b0..8abaf9c634c1056477ea308f15c8da7bd8116e4d 100644
 --- a/crates/rf-app/src/addons_page.rs
 +++ b/crates/rf-app/src/addons_page.rs
-@@ -696,6 +696,7 @@ fn remove(id: String, cx: &mut App) {
-         let _ = cx.update(|cx| {
+@@ -854,6 +854,7 @@ fn remove(id: String, cx: &mut App) {
+             }
              let st = state(cx);
              let gone = got.is_ok() && id == crate::ctx_menu::INALTERM;
 +            let share_gone = got.is_ok() && id == crate::quick_share::ID;
              match got {
                  Ok(()) => {
                      st.errors.remove(&id);
-@@ -707,6 +708,9 @@ fn remove(id: String, cx: &mut App) {
+@@ -865,6 +866,10 @@ fn remove(id: String, cx: &mut App) {
                      st.errors.insert(id, format!("{}: {e}", t!("Kaldırılamadı (program açık olabilir)")));
                  }
              }
 +            if share_gone {
-+                crate::settings::update(cx, |s| s.dock_quick_share = false);
++                crate::settings::update(cx, |s| s.dock_cc_addons.retain(|entry| entry != crate::quick_share::ID));
++                crate::quick_share::refresh(cx);
 +            }
              // (a terminal that is gone is not left as the one chosen: back to the automatic choice)
              if gone && rf_win::shell::is_inalterm(&cx.global::<crate::settings::Settings>().terminal_path) {
                  crate::settings::update(cx, |s| s.choose_terminal(String::new()));
+@@ -1115,7 +1120,7 @@ fn decode_logo(bytes: &[u8], url: &str) -> Option<Arc<RenderImage>> {
+ 
+ /// The add-ons with a page of their own in Settings (design 1.10, M23), in the order the left list shows them: the ones
+ /// `has_settings` names.
+-const PAGES: [(&str, crate::settings_nav::Sub); 5] = {
++const PAGES: [(&str, crate::settings_nav::Sub); 6] = {
+     use crate::settings_nav::Sub;
+     [
+         (crate::hyperdownload::ID, Sub::AddonHyperDownload),
+@@ -1123,6 +1128,7 @@ const PAGES: [(&str, crate::settings_nav::Sub); 5] = {
+         (crate::ctx_menu::INALTERM, Sub::AddonInalterm),
+         ("hypersnip", Sub::AddonHypersnip),
+         ("hyperdrive", Sub::AddonHyperdrive),
++        (crate::quick_share::ID, Sub::AddonQuickShare),
+     ]
+ };
+ 
+@@ -1194,6 +1200,7 @@ fn open_addon_page(id: &str, cx: &mut App) {
+ /// Whether an add-on has settings of its own in rustyfiles (its card gets a "Settings" button).
+ fn has_settings(id: &str) -> bool {
+     id == crate::hyperdownload::ID || id == "hypertask" || id == crate::ctx_menu::INALTERM || id == "hypersnip" || (cfg!(windows) && id == "hyperdrive")
++        || (crate::quick_share::SUPPORTED && id == crate::quick_share::ID)
+ }
+ 
+ /// hypersnip's drawing tools as its card shows them: read from its file the first time (true, its default, until then).
+@@ -1280,11 +1287,25 @@ fn check_one(id: String, cx: &mut App) {
+     .detach();
+ }
+ 
+-/// The settings of an installed add-on, under the cards when its "Settings" button is on, and always while Settings' search reads
+-/// the pages (so they are found by name: an add-on's settings belong to the search only while it is installed).
++/// The settings of an installed add-on, on its own page and in search.
+ fn addon_settings(id: &str, info: Option<&AddonInfo>, p: &Palette, cx: &mut App) -> Vec<AnyElement> {
+     let mut out = Vec::new();
+     match id {
++        crate::quick_share::ID => {
++            let on = cx.global::<crate::settings::Settings>().dock_cc_addons.iter().any(|entry| entry == id);
++            let island = crate::settings_nav::Sub::DockRight;
++            let controls = h_flex().gap_2().items_center()
++                .child(action("share-island", p, crate::i18n::t(crate::settings_nav::info(island).shown_name()), false, move |w, cx| {
++                    crate::settings_view::open_place(crate::settings_nav::Place::sub(island), cx);
++                    crate::settings_view::mark_found(t!("Denetim merkezinde gösterilenler").to_string(), w, cx);
++                    w.refresh();
++                }))
++                .child(crate::settings_view::switch("addon-share-cc", p, on, move |_, cx| crate::settings::update(cx, |s| {
++                    s.dock_cc_addons.retain(|entry| entry != crate::quick_share::ID);
++                    if !on { s.dock_cc_addons.push(crate::quick_share::ID.into()); }
++                })));
++            out.push(card(p, L::SlidersHorizontal, t!("Hızlı düğmeler"), Some(t!("Denetim merkezinde gösterilenler")), controls.into_any_element()));
++        }
+         #[cfg(windows)]
+         crate::hyperdrive::ID => {
+             let on = cx.global::<crate::settings::Settings>().hyperdrive_enabled;
+@@ -2443,6 +2464,7 @@ mod tests {
+         }
+         assert!(has_settings("hyperdownload") && has_settings("hypertask") && has_settings("inalterm") && !has_settings("battray"));
+         assert_eq!(has_settings("hyperdrive"), cfg!(windows));
++        assert_eq!(has_settings("rfquickshare"), crate::quick_share::SUPPORTED);
+         // inalterm becomes the terminal when it is installed, unless a terminal was chosen by hand; no other add-on touches it
+         assert_eq!(super::terminal_after_install("inalterm", ""), Some("inalterm".to_string()));
+         assert_eq!(super::terminal_after_install("inalterm", "  "), Some("inalterm".to_string()));
 diff --git a/crates/rf-app/src/dock/cc_card.rs b/crates/rf-app/src/dock/cc_card.rs
-index 051be8ef..901cfba2 100644
+index 66b417935e596a6477ca5b2152d15fd1929af376..1ad7161c92aa09f62e1f9cd79d02fbab3743ee6f 100644
 --- a/crates/rf-app/src/dock/cc_card.rs
 +++ b/crates/rf-app/src/dock/cc_card.rs
-@@ -20,6 +20,34 @@ use crate::settings_view::{card_body, shell};
- use crate::t;
- use crate::theme::Palette;
- 
-+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-+
-+static AVAILABLE: AtomicBool = AtomicBool::new(false);
-+
-+static CHECKED: AtomicU64 = AtomicU64::new(u64::MAX);
-+
-+// Another RustyFiles process can install the package while Settings is already open.
-+pub(crate) fn invalidate() {
-+    CHECKED.store(u64::MAX, Ordering::Relaxed);
-+}
-+
-+// Settings also builds this card for search. Only the live page requests a disk check.
-+pub(crate) fn refresh(cx: &mut App) {
-+    let stamp = crate::addons::CHANGES.load(Ordering::Relaxed);
-+    if !crate::quick_share::SUPPORTED || CHECKED.swap(stamp, Ordering::Relaxed) == stamp {
-+        return;
-+    }
-+    cx.spawn(async move |cx| {
-+        let ready = cx.background_spawn(async { crate::quick_share::available() }).await;
-+        cx.update(|cx| {
-+            if crate::addons::CHANGES.load(Ordering::Relaxed) == stamp && AVAILABLE.swap(ready, Ordering::Relaxed) != ready {
-+                cx.refresh_windows();
-+            }
-+        });
-+    })
-+    .detach();
-+}
-+
- fn desc() -> &'static str {
-     t!("İşaretli olanlar panelde görünür; gizlemek ya da geri getirmek için üzerine tıklayın. Bilgisayarda olmayan bir şey (pil, Wi-Fi) zaten gösterilmez.")
- }
-@@ -28,7 +56,7 @@ pub(crate) fn card(p: &Palette, s: &Settings, live: bool) -> Div {
+@@ -27,7 +27,7 @@ pub(crate) fn card(p: &Palette, s: &Settings, live: bool) -> Div {
      let words = Words::current();
      let (accent, border, hover, pressed, secondary) = (p.accent, p.border, p.hover, p.pressed, p.text_secondary);
      let chip = |key: &'static str, label: &'static str| -> AnyElement {
 -        let shown = !s.dock_cc_hidden.iter().any(|h| h == key);
-+        let shown = if key == "quick.share" { s.dock_quick_share } else { !s.dock_cc_hidden.iter().any(|h| h == key) };
++        let shown = if key == crate::quick_share::ID { s.dock_cc_addons.iter().any(|id| id == key) } else { !s.dock_cc_hidden.iter().any(|h| h == key) };
          h_flex()
              .id(SharedString::from(format!("dock-cc-part-{key}")))
              .h(px(28.))
-@@ -42,9 +70,16 @@ pub(crate) fn card(p: &Palette, s: &Settings, live: bool) -> Div {
+@@ -41,9 +41,16 @@ pub(crate) fn card(p: &Palette, s: &Settings, live: bool) -> Div {
              .text_sm()
              .when(!shown, |d| d.text_color(secondary))
-             .child(Icon::new(if shown { L::Check } else { L::EyeOff }).size(px(14.)))
-+            .when(key == "quick.share", |d| d.child(svg().data(crate::quick_share::GLYPH).size(px(16.)).text_color(if shown { p.text } else { secondary })))
+             .child(Icon::new(if shown { L::Check } else { L::EyeOff }).size(icon::SM))
++            .when(key == crate::quick_share::ID, |d| d.child(svg().data(crate::quick_share::GLYPH).size(px(16.)).text_color(if shown { p.text } else { secondary })))
              .child(label)
              .when(live, |d| {
 -                d.cursor_pointer().hover(move |d| d.bg(pressed)).on_click(move |_, _, cx| settings::update(cx, move |s| s.dock_cc_hidden = cc_model::with_hidden(&s.dock_cc_hidden, key, shown)))
 +                d.cursor_pointer().hover(move |d| d.bg(pressed)).on_click(move |_, _, cx| settings::update(cx, move |s| {
-+                    if key == "quick.share" {
-+                        s.dock_quick_share = !shown;
++                    if key == crate::quick_share::ID {
++                        s.dock_cc_addons = cc_model::with_hidden(&s.dock_cc_addons, key, !shown);
 +                    } else {
 +                        s.dock_cc_hidden = cc_model::with_hidden(&s.dock_cc_hidden, key, shown);
 +                    }
@@ -86,23 +113,23 @@ index 051be8ef..901cfba2 100644
              })
              .into_any_element()
      };
-@@ -52,7 +87,10 @@ pub(crate) fn card(p: &Palette, s: &Settings, live: bool) -> Div {
+@@ -51,7 +58,10 @@ pub(crate) fn card(p: &Palette, s: &Settings, live: bool) -> Div {
          v_flex().pl(px(50.)).pr_4().pb_3().gap_2().child(div().text_xs().text_color(secondary).child(title)).child(h_flex().flex_wrap().gap_2().children(chips))
      };
      let parts: Vec<AnyElement> = cc_model::PARTS.into_iter().map(|key| chip(key, cc_model::part_name(key, words))).collect();
 -    let quick: Vec<AnyElement> = Quick::ALL.into_iter().map(|q| chip(q.key(), q.name(words))).collect();
 +    let mut quick: Vec<AnyElement> = Quick::ALL.into_iter().map(|q| chip(q.key(), q.name(words))).collect();
-+    if AVAILABLE.load(Ordering::Relaxed) {
-+        quick.push(chip("quick.share", "Quick Share"));
++    if crate::quick_share::ready() {
++        quick.push(chip(crate::quick_share::ID, "Quick Share"));
 +    }
      let inner = v_flex()
          .child(card_body(p, L::SlidersHorizontal, t!("Denetim merkezinde gösterilenler").into(), Some(desc().into()), None))
          .child(group(t!("Kartlar ve döşemeler"), parts))
 diff --git a/crates/rf-app/src/dock/cc_model.rs b/crates/rf-app/src/dock/cc_model.rs
-index afae732e..125d20cd 100644
+index 208c47f819cae8344dd1ae497916d94512b02f5f..f94eab058daf76fb3a7a82e5661a76ea670741cf 100644
 --- a/crates/rf-app/src/dock/cc_model.rs
 +++ b/crates/rf-app/src/dock/cc_model.rs
-@@ -1504,6 +1504,11 @@ mod tests {
+@@ -1624,6 +1624,11 @@ mod tests {
          let (size, gap) = bottom_buttons(11, room);
          assert!(size < BOTTOM_H && size >= 24.0, "{size}");
          assert!(11.0 * size + 10.0 * gap <= room);
@@ -115,60 +142,60 @@ index afae732e..125d20cd 100644
          assert_eq!((compact_size, compact_gap), (16.0, 0.0));
          assert!(11.0 * compact_size + 10.0 * compact_gap <= 176.0);
 diff --git a/crates/rf-app/src/dock/control.rs b/crates/rf-app/src/dock/control.rs
-index 813770a5..7cbed50f 100644
+index 79fa214158dad2421bc1aa88de9575e7993b0298..55b5e45139591cb8629ed82f6bb107b90f4a2d02 100644
 --- a/crates/rf-app/src/dock/control.rs
 +++ b/crates/rf-app/src/dock/control.rs
-@@ -146,6 +146,7 @@ pub struct Keys {
+@@ -159,6 +159,7 @@ pub struct Keys {
      pub own_notifications: bool,
      /// The right island's own buttons: their order and which are hidden. The island draws them from the settings it holds.
      pub status: [Vec<String>; 2],
-+    pub centre: (Vec<String>, bool),
++    pub centre: (Vec<String>, Vec<String>),
      /// The side islands are as tall as the middle one: the running dock lays its islands out again.
      pub side_tall: bool,
      /// The New Year's decorations on the Dock (snow on the islands; `seasonal::dock_decorated`, so that keeping them off the Dock alone
-@@ -251,6 +252,7 @@ impl Keys {
-             own_calendar: s.dock_own_calendar,
+@@ -297,6 +298,7 @@ impl Keys {
+             calendar_weeks: s.dock_calendar_weeks,
              own_notifications: s.dock_own_notifications,
              status: [s.dock_status_order.clone(), s.dock_status_hidden.clone()],
-+            centre: (s.dock_cc_hidden.clone(), s.dock_quick_share),
++            centre: (s.dock_cc_hidden.clone(), s.dock_cc_addons.clone()),
              side_tall: s.dock_side_tall,
              seasonal: crate::seasonal::dock_decorated(s),
              side_same: s.dock_side_same,
-@@ -665,7 +667,7 @@ mod tests {
+@@ -728,7 +730,7 @@ mod tests {
      }
  
      fn keys(reserve: bool, city: &str) -> Keys {
--        Keys { reserve, position: crate::settings::DockPosition::Bottom, city: city.into(), weather_location: false, look: [52, 50, 67, 62], magnify: crate::settings::DockMagnify::Full, animations: crate::settings::AnimPref::System, own_start: true, own_control_centre: true, volume_mixer: false, own_calendar: true, own_notifications: true, status: Default::default(), side_tall: false, side_same: true, side_size: 100, tray_compact: false, tray_two_rows: false, tray_all_icons: false, show_desktop: false, clock_seconds: false, battery_level: false, labels: false, pins_left: false, apps_left: false, left_centre: None, seasonal: false, hover_previews: true, hyperisland: false, app_menu: true, gap_menu: false, thin_when_maximized: true, compact_when_thin: false, window_titles: false, maximized_backdrop: crate::settings::DockMaximizedBackdrop::Off, backdrop_always: false, app_theme: None, start_recommended: true, power_skip_confirmation: false, start_app_overview: false, start_grow: true, start_size: 100, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, middle_shape: (false, false, false, String::new(), false, false), shell: [false; 6], corner_radius: 24, preview_size: 100, desktop_live_wallpaper: false, cursor_blur: (false, rf_win::cursor_blur::Params::default().opacity, rf_win::cursor_blur::Params::default().length, rf_win::cursor_blur::Params::default().min_speed, rf_win::cursor_blur::Params::default().hide, false), icon_shadow: false, keep_thin_on_hover: false, window_title_size: crate::settings::DOCK_WINDOW_TITLE_SIZE, clock_hide_date: false, text_color: String::new(), pins_main_only: false }
-+        Keys { reserve, position: crate::settings::DockPosition::Bottom, city: city.into(), weather_location: false, look: [52, 50, 67, 62], magnify: crate::settings::DockMagnify::Full, animations: crate::settings::AnimPref::System, own_start: true, own_control_centre: true, volume_mixer: false, own_calendar: true, own_notifications: true, status: Default::default(), centre: Default::default(), side_tall: false, side_same: true, side_size: 100, tray_compact: false, tray_two_rows: false, tray_all_icons: false, show_desktop: false, clock_seconds: false, battery_level: false, labels: false, pins_left: false, apps_left: false, left_centre: None, seasonal: false, hover_previews: true, hyperisland: false, app_menu: true, gap_menu: false, thin_when_maximized: true, compact_when_thin: false, window_titles: false, maximized_backdrop: crate::settings::DockMaximizedBackdrop::Off, backdrop_always: false, app_theme: None, start_recommended: true, power_skip_confirmation: false, start_app_overview: false, start_grow: true, start_size: 100, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, middle_shape: (false, false, false, String::new(), false, false), shell: [false; 6], corner_radius: 24, preview_size: 100, desktop_live_wallpaper: false, cursor_blur: (false, rf_win::cursor_blur::Params::default().opacity, rf_win::cursor_blur::Params::default().length, rf_win::cursor_blur::Params::default().min_speed, rf_win::cursor_blur::Params::default().hide, false), icon_shadow: false, keep_thin_on_hover: false, window_title_size: crate::settings::DOCK_WINDOW_TITLE_SIZE, clock_hide_date: false, text_color: String::new(), pins_main_only: false }
+-        Keys { reserve, position: crate::settings::DockPosition::Bottom, city: city.into(), weather_location: false, weather_fahrenheit: false, look: [52, 50, 67, 62], magnify: crate::settings::DockMagnify::Full, animations: crate::settings::AnimPref::System, own_start: true, emoji_panel: false, emoji_panel_stay_open: false, emoji_look: None, shell_clip_panel: false, own_control_centre: true, volume_mixer: false, own_calendar: true, calendar_weeks: false, own_notifications: true, status: Default::default(), side_tall: false, side_same: true, side_size: 100, other_same: true, other_size: 100, tray_compact: false, tray_two_rows: false, tray_all_icons: false, show_desktop: false, clock_seconds: false, start_logo_round: false, battery_level: false, battery_block: false, network_speed: false, labels: false, pins_left: false, apps_left: false, left_centre: None, merge_left: false, seasonal: false, hover_previews: true, hyperisland: false, app_menu: true, app_menu_hidden: Vec::new(), middle_click_close: false, gap_menu: false, thin_when_maximized: true, compact_when_thin: false, window_titles: false, maximized_backdrop: crate::settings::DockMaximizedBackdrop::Off, backdrop_always: false, unified: false, app_theme: None, start_recommended: true, power_skip_confirmation: false, start_app_overview: false, start_grow: true, start_size: 100, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, middle_shape: (false, false, false, String::new(), false, false, false), shell: [false; 6], corner_radius: 24, edge_gap: 4, icon_gap: 10, preview_size: 100, preview_close_ms: 300, desktop_live_wallpaper: false, cursor_blur: (false, rf_win::cursor_blur::Params::default().opacity, rf_win::cursor_blur::Params::default().length, rf_win::cursor_blur::Params::default().min_speed, rf_win::cursor_blur::Params::default().hide, false), icon_shadow: false, keep_thin_on_hover: false, thin_when_idle: false, middle_low: false, window_title_size: crate::settings::DOCK_WINDOW_TITLE_SIZE, clock_hide_date: false, text_color: String::new(), pins_main_only: false, app_icon: None, all_desktops: false }
++        Keys { reserve, position: crate::settings::DockPosition::Bottom, city: city.into(), weather_location: false, weather_fahrenheit: false, look: [52, 50, 67, 62], magnify: crate::settings::DockMagnify::Full, animations: crate::settings::AnimPref::System, own_start: true, emoji_panel: false, emoji_panel_stay_open: false, emoji_look: None, shell_clip_panel: false, own_control_centre: true, volume_mixer: false, own_calendar: true, calendar_weeks: false, own_notifications: true, status: Default::default(), centre: Default::default(), side_tall: false, side_same: true, side_size: 100, other_same: true, other_size: 100, tray_compact: false, tray_two_rows: false, tray_all_icons: false, show_desktop: false, clock_seconds: false, start_logo_round: false, battery_level: false, battery_block: false, network_speed: false, labels: false, pins_left: false, apps_left: false, left_centre: None, merge_left: false, seasonal: false, hover_previews: true, hyperisland: false, app_menu: true, app_menu_hidden: Vec::new(), middle_click_close: false, gap_menu: false, thin_when_maximized: true, compact_when_thin: false, window_titles: false, maximized_backdrop: crate::settings::DockMaximizedBackdrop::Off, backdrop_always: false, unified: false, app_theme: None, start_recommended: true, power_skip_confirmation: false, start_app_overview: false, start_grow: true, start_size: 100, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, middle_shape: (false, false, false, String::new(), false, false, false), shell: [false; 6], corner_radius: 24, edge_gap: 4, icon_gap: 10, preview_size: 100, preview_close_ms: 300, desktop_live_wallpaper: false, cursor_blur: (false, rf_win::cursor_blur::Params::default().opacity, rf_win::cursor_blur::Params::default().length, rf_win::cursor_blur::Params::default().min_speed, rf_win::cursor_blur::Params::default().hide, false), icon_shadow: false, keep_thin_on_hover: false, thin_when_idle: false, middle_low: false, window_title_size: crate::settings::DOCK_WINDOW_TITLE_SIZE, clock_hide_date: false, text_color: String::new(), pins_main_only: false, app_icon: None, all_desktops: false }
      }
  
      #[test]
 diff --git a/crates/rf-app/src/dock/control_centre.rs b/crates/rf-app/src/dock/control_centre.rs
-index b0e2a404..1527cab0 100644
+index 86bf06a979d409fd0b08cb09b2b1f9df8620eb36..adf1e44f25d98a2977547b5178e652f872a839d9 100644
 --- a/crates/rf-app/src/dock/control_centre.rs
 +++ b/crates/rf-app/src/dock/control_centre.rs
-@@ -201,6 +201,7 @@ pub struct CcView {
-     shown: bool,
-     /// A choice was made (a Windows page is opening) or the panel is easing out: a second click does nothing.
+@@ -217,6 +217,7 @@ pub struct CcView {
      closing: bool,
+     /// Explorer is the shell, so Windows' own quick settings can be opened (asked once per opening).
+     windows_shell: bool,
 +    share_ready: bool,
      /// Started at the open or the close; `true` is opening.
      anim: Option<(Instant, bool)>,
      focus: FocusHandle,
-@@ -328,6 +329,7 @@ impl CcView {
-             _watch: None,
+@@ -348,6 +349,7 @@ impl CcView {
              shown: false,
              closing: false,
+             windows_shell: false,
 +            share_ready: false,
              anim: None,
              focus: cx.focus_handle(),
              stops: RefCell::new(HashMap::new()),
-@@ -566,10 +568,29 @@ impl CcView {
+@@ -588,11 +590,30 @@ impl CcView {
  
      // ------------------------------------------------------------------ opening and closing (called by panel.rs)
  
 +    fn share_enabled(cx: &App) -> bool {
-+        !hidden("quick", cx) && cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_quick_share)
++        !hidden("quick", cx) && cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_cc_addons.iter().any(|id| id == crate::quick_share::ID))
 +    }
 +
 +    fn check_share(&mut self, cx: &mut Context<Self>) {
@@ -189,11 +216,12 @@ index b0e2a404..1527cab0 100644
      pub fn on_open(&mut self, _dark: bool, _window: &mut Window, cx: &mut Context<Self>) {
          self.shown = true;
          self.closing = false;
+         self.windows_shell = rf_win::shell_switch::explorer_is_shell();
 +        self.check_share(cx);
          self.anim = Some((Instant::now(), true));
          self.detail = None;
          self.unfold = Unfold::folded();
-@@ -598,6 +619,7 @@ impl CcView {
+@@ -621,6 +642,7 @@ impl CcView {
      pub fn on_reopen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
          self.shown = true;
          self.closing = false;
@@ -201,7 +229,7 @@ index b0e2a404..1527cab0 100644
          self.anim = None;
          if self.take_detail_ask(cx) {
              self.refit(cx);
-@@ -1330,9 +1352,13 @@ impl CcView {
+@@ -1424,9 +1446,13 @@ impl CcView {
  
      /// A round button with a glyph; `lit` fills it with the accent (the thing is on). `focus` makes it a keyboard stop (it shows a ring
      /// while it has the focus by key), `tip` names it for the pointer.
@@ -217,25 +245,25 @@ index b0e2a404..1527cab0 100644
          let ring = if lit { look.on_accent } else { look.accent };
          div()
              .id(id)
-@@ -1349,7 +1375,6 @@ impl CcView {
-             .when_some(tip, |d, tip| d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx)))
+@@ -1443,7 +1469,6 @@ impl CcView {
+             .when_some(tip, |d, tip| d.tooltip(move |_, cx| rf_ui::tooltip::label(tip, cx)))
              .when(lit, |d| d.bg(look.accent))
              .when(!lit, |d| d.bg(look.pal.field_fill().hsla()).hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)))
 -            .child(Icon::new(icon).size(px(size * 0.45)).text_color(glyph))
      }
  
      fn card(&self, look: &Look) -> Div {
-@@ -2316,7 +2341,8 @@ impl CcView {
-         cx: &mut Context<Self>,
-     ) -> AnyElement {
+@@ -2412,7 +2437,8 @@ impl CcView {
          let (state, quick) = (self.quick_state(), self.quick_now(cx));
--        let (size, gap) = cc_model::bottom_buttons(quick.len() + 3, (panel_width - 2.0 * cc_model::PAD).max(0.0));
+         // (where rustyfiles is the shell there is no Explorer, and nothing that would answer Win+A)
+         let windows = self.windows_shell && cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_cc_windows_button);
+-        let (size, gap) = cc_model::bottom_buttons(quick.len() + 3 + usize::from(windows), (panel_width - 2.0 * cc_model::PAD).max(0.0));
 +        let share = self.share_ready && Self::share_enabled(cx);
-+        let (size, gap) = cc_model::bottom_buttons(quick.len() + 3 + usize::from(share), (panel_width - 2.0 * cc_model::PAD).max(0.0));
++        let (size, gap) = cc_model::bottom_buttons(quick.len() + 3 + usize::from(windows) + usize::from(share), (panel_width - 2.0 * cc_model::PAD).max(0.0));
          let mut left = h_flex().gap(px(gap)).items_center();
          for q in quick {
              let stop = self.stop("cc-quick", q as usize, cx);
-@@ -2325,6 +2351,38 @@ impl CcView {
+@@ -2421,6 +2447,27 @@ impl CcView {
                      .on_click(cx.listener(move |this, _, _, cx| this.press_quick(q, cx))),
              );
          }
@@ -251,19 +279,8 @@ index b0e2a404..1527cab0 100644
 +                            return;
 +                        }
 +                        this.closing = true;
-+                        let anchor = super::panel::content_bounds(cx).map(|bounds| {
-+                            let dark = pal.mix < 0.5;
-+                            let colors = [
-+                                glass_watch::dock_panel_fill(dark, true), glass_watch::dock_panel_fill(dark, false),
-+                                pal.field_fill().hsla(), pal.hover_fill().hsla(), pal.pressed_fill().hsla(),
-+                                pal.separator().hsla(), pal.text().hsla(), pal.text_secondary().hsla(), accent, ink,
-+                            ].map(|c| u32::from(gpui_kit::Rgba::from(c)));
-+                            let style = serde_json::json!({
-+                                "dark": dark, "colors": colors, "animate": crate::settings::animations(),
-+                                "glass": crate::settings::glass_available() && !super::look::plain() && !super::look::popup_no_glass(),
-+                            });
-+                            (bounds, style.to_string())
-+                        });
++                        let anchor = super::panel::content_bounds(cx)
++                            .map(|bounds| (bounds, crate::quick_share::panel_style(pal, accent, ink)));
 +                        cx.defer(move |cx| {
 +                            super::panel::close(CloseCause::Chosen, cx);
 +                            crate::quick_share::launch(Vec::new(), anchor);
@@ -272,13 +289,13 @@ index b0e2a404..1527cab0 100644
 +            );
 +        }
          let (focus, snip_focus, edit_focus) = (self.stop("cc-gear", 0, cx), self.stop("cc-snip", 0, cx), self.stop("cc-edit", 0, cx));
+         let windows_focus = windows.then(|| self.stop("cc-windows", 0, cx));
          let right = h_flex()
-             .gap(px(gap))
 diff --git a/crates/rf-app/src/dock/panel.rs b/crates/rf-app/src/dock/panel.rs
-index 0571d70c..9b683a12 100644
+index d56ed4554d83eaab24e709690f7334b02abe6cc7..3581f1078a3139fe6e0f57ee93778beff2a96169 100644
 --- a/crates/rf-app/src/dock/panel.rs
 +++ b/crates/rf-app/src/dock/panel.rs
-@@ -352,6 +352,11 @@ fn create_control_centre(cx: &mut App) -> bool {
+@@ -360,6 +360,11 @@ fn create_control_centre(cx: &mut App) -> bool {
  
  // ---------------------------------------------------------------- opening, watching, closing
  
@@ -291,99 +308,207 @@ index 0571d70c..9b683a12 100644
      cx.try_global::<PanelHost>()
  }
 diff --git a/crates/rf-app/src/dock_page.rs b/crates/rf-app/src/dock_page.rs
-index 8e81fbff..709fb54f 100644
+index 6afd928cfc1bb5c47e7322a08528c83b5b9a5ff5..335caa5615bb8303c50b4cbafb54967893ce017f 100644
 --- a/crates/rf-app/src/dock_page.rs
 +++ b/crates/rf-app/src/dock_page.rs
-@@ -1663,7 +1663,7 @@ mod tests {
-                 // its own at the end of the right island's section, `dock/status_card.rs`, added by `page` above)
+@@ -2540,7 +2540,7 @@ mod tests {
                  // (`dock_cc_hidden` is on this page too: what our control centre shows, a card of its own: `dock/cc_card.rs`)
-                 // (`dock_side_same`, `dock_side_size` live in the side-islands size card right under `dock_size`: `dock/side_card.rs`)
--                let own_cards = ["dock_weather_location", "dock_status_order", "dock_status_hidden", "dock_cc_hidden", "dock_side_same", "dock_side_size"];
-+                let own_cards = ["dock_weather_location", "dock_status_order", "dock_status_hidden", "dock_cc_hidden", "dock_quick_share", "dock_side_same", "dock_side_size"];
-                 let ours = (name.starts_with("dock_") || name.starts_with("shell_")) && name != "shell_submenu" && !overrides.contains(&name) && !own_cards.contains(&name) && name != "dock_one_switch" && name != "dock_hide_places";
-                 (ours && rest.contains(':') && !rest.contains('(')).then(|| name.to_string())
-             })
-diff --git a/crates/rf-app/src/settings.rs b/crates/rf-app/src/settings.rs
-index 69c615f2..689d5818 100644
---- a/crates/rf-app/src/settings.rs
-+++ b/crates/rf-app/src/settings.rs
-@@ -1867,6 +1867,9 @@ pub struct Settings {
-     /// The parts of our control centre the user hid (Settings > Dock): names of `dock::cc_model::PARTS` (a tile, a card, the row of
-     /// quick buttons) and of single quick buttons (`Quick::key`). Empty: everything the machine has is shown.
-     pub dock_cc_hidden: Vec<String>,
-+    /// Optional community button. An untouched profile writes no key.
-+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-+    pub dock_quick_share: bool,
-     /// The dock's clock opens our own calendar panel (on). Off: the old behaviour, it sends Win+N (Windows' notification centre and calendar).
-     pub dock_own_calendar: bool,
-     /// The dock's bell opens our own notification panel and wears a dot while there are notifications (on). Off: the old behaviour,
-@@ -2563,6 +2566,7 @@ impl Default for Settings {
-             dock_volume_mixer: false,
-             dock_volume_right_click_menu: false,
-             dock_cc_hidden: Vec::new(),
-+            dock_quick_share: false,
-             dock_own_calendar: true,
-             dock_own_notifications: true,
-             dock_status_order: Vec::new(),
-diff --git a/crates/rf-app/src/settings_reset.rs b/crates/rf-app/src/settings_reset.rs
-index 85e82071..0634c75d 100644
---- a/crates/rf-app/src/settings_reset.rs
-+++ b/crates/rf-app/src/settings_reset.rs
-@@ -222,7 +222,7 @@ const FIELD_NAMES: &[&str] = &[
-     "quick_search_recent", "palette_folder_history", "tab_focus_cycle", "dock_enabled", "dock_reserve",
-     "dock_maximized_backdrop", "dock_backdrop_always", "dock_position", "dock_weather_city", 
-     "dock_weather_location", "dock_own_start", "dock_own_control_centre", 
--    "dock_volume_preview_sound", "dock_volume_right_click_menu", "dock_cc_hidden", "dock_own_calendar", "dock_own_notifications", 
-+    "dock_volume_preview_sound", "dock_volume_right_click_menu", "dock_cc_hidden", "dock_quick_share", "dock_own_calendar", "dock_own_notifications",
-     "dock_status_order", "dock_status_hidden", "dock_side_tall", "dock_side_same", 
-     "dock_side_size", "dock_autohide", "dock_autohide_windows", "dock_autohide_delay", 
-     "dock_autohide_slide", "dock_start_main_only", "dock_calendar_url", "dock_opaque", 
-@@ -283,7 +283,7 @@ const FIELDS_ON: &[(Sub, &[&str])] = &[
-     (Sub::DockGeneral, &["dock_adaptive_tone", "dock_all_monitors", "dock_apps_left", "dock_autohide", "dock_autohide_delay", "dock_autohide_slide", "dock_autohide_windows", "dock_backdrop_always", "dock_corner_radius", "dock_enabled", "dock_gap_menu", "dock_hypertask", "dock_labels", "dock_text_color", "dock_lively", "dock_lock_icons", "dock_magnify", "dock_maximized_backdrop", "dock_minimize_flight", "dock_opaque", "dock_performance", "dock_pins_left", "dock_position", "dock_preview_size", "dock_reserve", "dock_scroll_volume", "dock_scroll_volume_overall", "dock_show_desktop", "dock_side_same", "dock_side_size", "dock_side_tall", "dock_size", "dock_start_grow", "dock_switcher_hover_selects", "dock_tray_compact", "dock_tray_two_rows", "dock_weather_location", "shell_desktop_cover", "shell_hide_taskbar", "shell_own_switcher", "shell_taskbar_fully_hidden", "shell_tray_host", "shell_win_key"]),
-     (Sub::DockLeft, &["dock_own_start", "dock_power_skip_confirmation", "dock_search", "dock_search_hypersearch", "dock_start_main_only", "dock_start_recommended", "dock_start_size", "dock_weather_location", "shell_clip_panel"]),
-     (Sub::DockMiddle, &["dock_app_badges", "dock_app_menu", "dock_apps_where", "dock_compact_when_thin", "dock_hide_downloads", "dock_hide_recycle_bin", "dock_hover_previews", "dock_ignored_apps", "dock_pins_main_only", "dock_preview_middle_close", "dock_recent_apps", "dock_running_divider", "dock_thin_when_maximized", "dock_window_title_size"]),
--    (Sub::DockRight, &["dock_battery_level", "dock_calendar_url", "dock_cc_hidden", "dock_clock_hide_date", "dock_clock_seconds", "dock_own_calendar", "dock_own_control_centre", "dock_own_notifications", "dock_status_hidden", "dock_status_order", "dock_volume_preview_sound", "dock_volume_right_click_menu"]),
-+    (Sub::DockRight, &["dock_battery_level", "dock_calendar_url", "dock_cc_hidden", "dock_clock_hide_date", "dock_clock_seconds", "dock_own_calendar", "dock_own_control_centre", "dock_own_notifications", "dock_quick_share", "dock_status_hidden", "dock_status_order", "dock_volume_preview_sound", "dock_volume_right_click_menu"]),
-     (Sub::Desktop, &["desktop_copy_windows", "desktop_corner_radius", "desktop_icon_control_panel", "desktop_icon_network", "desktop_icon_recycle_bin", "desktop_icon_this_pc", "desktop_icon_user_files", "desktop_live_wallpaper", "desktop_show_icons", "shell_desktop_cover"]),
-     (Sub::Integration, &["catch_explorer_windows", "dialog_windows_apps", "picker_see_through", "picker_sidebar_rail"]),
-     (Sub::LookWindow, &["directlook_enabled", "look_pictures_open", "space_quicklook"]),
-@@ -326,6 +326,17 @@ mod tests {
-         assert!(renamed.is_empty(), "keys of the default's table that FIELD_NAMES does not name (a serde rename?): {renamed:?}");
-     }
+                 // (`dock_app_menu_hidden` is on this page too: the rows of the icons' right-click menu, a card of its own: `dock/menu_card.rs`)
+                 // (`dock_side_*` and `dock_other_*` live in the two size cards right under `dock_size`: `dock/side_card.rs`)
+-                let own_cards = ["dock_weather_location", "dock_weather_fahrenheit", "dock_status_order", "dock_status_hidden", "dock_cc_hidden", "dock_app_menu_hidden", "dock_side_same", "dock_side_size", "dock_other_same", "dock_other_size"];
++                let own_cards = ["dock_weather_location", "dock_weather_fahrenheit", "dock_status_order", "dock_status_hidden", "dock_cc_hidden", "dock_cc_addons", "dock_app_menu_hidden", "dock_side_same", "dock_side_size", "dock_other_same", "dock_other_size"];
+                 // Clipboard history lives with Win+. in Shortcuts, including when the Dock is off
+                 if name == "shell_clip_panel" {
+                     assert!(uses_field(include_str!("settings_view.rs"), name));
+diff --git a/crates/rf-app/src/i18n_en.rs b/crates/rf-app/src/i18n_en.rs
+index 5cadd67004b04aec1edcf345d46edf5572641b95..0d0f139186ad8bf22c22a99e56ba97220978aa14 100644
+--- a/crates/rf-app/src/i18n_en.rs
++++ b/crates/rf-app/src/i18n_en.rs
+@@ -917,6 +917,7 @@ pub const EN: &[(&str, &str)] = &[
+     ("Onar", "Repair"),
+     ("Programı kaldır", "Uninstall"),
+     ("Önce aktarımları tamamlayın, almayı durdurun ve Quick Share uygulamasını kapatın.", "Finish transfers, stop receiving and close Quick Share first."),
++    ("Quick Share ayarları", "Quick Share settings"),
+     ("Quick Share yardımcı programı ZIP dosyasında yok.", "The ZIP file is missing the Quick Share helper."),
+     ("Kaldırılamadı (program açık olabilir)", "Could not be removed (the program may be running)"),
+     ("Kaynak kodu:", "Source code:"),
+diff --git a/crates/rf-app/src/settings_nav.rs b/crates/rf-app/src/settings_nav.rs
+index c6e74610535ea77ea9954a13a158e9d3b53f2b9f..731793a88a408d424e7a932b9f0f3b7f6a3a9ed0 100644
+--- a/crates/rf-app/src/settings_nav.rs
++++ b/crates/rf-app/src/settings_nav.rs
+@@ -86,6 +86,7 @@ pub enum Sub {
+     AddonInalterm,
+     AddonHypersnip,
+     AddonHyperdrive,
++    AddonQuickShare,
+     Ferry,
+     Organizer,
+     Performance,
+@@ -150,7 +151,7 @@ const fn s(sub: Sub, cat: Cat, icon: L, name: &'static str, blurb: &'static str,
+ }
  
-+    #[test]
-+    fn quick_share_is_opt_in_and_resets_with_the_right_island() {
-+        let mut s = Settings::default();
-+        assert!(!toml::Table::try_from(&s).unwrap().contains_key("dock_quick_share"));
-+        s.dock_quick_share = true;
-+        let mut s: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
-+        assert!(s.dock_quick_share);
-+        reset_fields(&mut s, Sub::DockRight);
-+        assert!(!s.dock_quick_share);
-+    }
-+
-     /// A reset puts a page's fields back and leaves the rest: a field of another page, and the language, stay.
-     #[test]
-     fn a_pages_reset_puts_its_fields_back_and_keeps_the_rest() {
+ /// Every sub-page, in the order its category lists them.
+-pub static SUBS: [SubInfo; 60] = [
++pub static SUBS: [SubInfo; 61] = [
+     s(Sub::Overview, Cat::Overview, L::Grid2x2, "Genel bakış", "En çok sorulan ayarlar, son değişiklikler ve özellikler", true),
+     s(Sub::WindowsExplorer, Cat::Windows, L::FolderOpen, "Dosya Gezgini'nin yerine", "Klasörler, Win+E ve Dosya Gezgini rustyfiles'ta açılsın ya da Explorer kalsın", true),
+     s(Sub::WindowsStartup, Cat::Windows, L::Power, "Açılış ve arka plan", "Windows ile başlatma, pencere kapanınca arka planda çalışma", true),
+@@ -217,6 +218,7 @@ pub static SUBS: [SubInfo; 60] = [
+     s(Sub::AddonInalterm, Cat::Addons, L::SquareTerminal, "inalterm", "rustyfiles'ın terminali olarak inalterm", true),
+     s(Sub::AddonHypersnip, Cat::Addons, L::Scissors, "hypersnip", "Ekran alıntıları, çizim araçları, kendi ayarları", true),
+     s(Sub::AddonHyperdrive, Cat::Addons, L::Cloud, "hyperdrive", "Bulut hesapları sürücü olarak", true),
++    s(Sub::AddonQuickShare, Cat::Addons, L::Share2, "Quick Share ayarları", "Hızlı düğmeler", true),
+     s(Sub::Ferry, Cat::Addons, L::Send, "Ferry", "Yakındaki cihazlara dosya gönderme", true),
+     s(Sub::Organizer, Cat::Addons, L::WandSparkles, "Dosya düzenleyici", "Klasörleri kurallarla düzenleme", true),
+     // System (design 1.11, M21): General's language and backup, the updates from About, Advanced's pages; the speed test is a part
+@@ -445,6 +447,7 @@ pub fn drawn_on(page: crate::settings_spec::Page) -> Sub {
+         P::AddonInalterm => Sub::AddonInalterm,
+         P::AddonHypersnip => Sub::AddonHypersnip,
+         P::AddonHyperdrive => Sub::AddonHyperdrive,
++        P::AddonQuickShare => Sub::AddonQuickShare,
+         P::Ferry => Sub::Ferry,
+         P::Organizer => Sub::Organizer,
+         P::Language => Sub::GeneralLanguage,
+@@ -534,6 +537,7 @@ pub fn arg_of(sub: Sub) -> &'static str {
+         Sub::AddonInalterm => "inalterm",
+         Sub::AddonHypersnip => "hypersnip",
+         Sub::AddonHyperdrive => "hyperdrive",
++        Sub::AddonQuickShare => "rfquickshare",
+         Sub::Ferry => "ferry",
+         Sub::Organizer => "organizer",
+         Sub::Performance => "performance",
+@@ -651,7 +655,7 @@ mod tests {
+ 
+     /// The sub-pages the redesign made, or moved to a category it renamed (5.1, M14 on): their pair is their new address, no old
+     /// argument (the old ones that named the moved pages are in `MOVED`).
+-    const NEW_SUBS: [Sub; 28] = [
++    const NEW_SUBS: [Sub; 29] = [
+         Sub::Overview,
+         Sub::WindowsExplorer,
+         Sub::WindowsStartup,
+@@ -680,6 +684,7 @@ mod tests {
+         Sub::AddonInalterm,
+         Sub::AddonHypersnip,
+         Sub::AddonHyperdrive,
++        Sub::AddonQuickShare,
+     ];
+     /// The categories it made, or gave a new address (`directlook` is `preview` since M19; the old name still opens DirectLook).
+     const NEW_CATS: [Cat; 4] = [Cat::Overview, Cat::Windows, Cat::Look, Cat::Advanced];
+diff --git a/crates/rf-app/src/settings_related.rs b/crates/rf-app/src/settings_related.rs
+index 0540082b8c6c39a44cc7b26519700670d1b3e330..e1249c162e61069a4096cb63213fa492a24e514d 100644
+--- a/crates/rf-app/src/settings_related.rs
++++ b/crates/rf-app/src/settings_related.rs
+@@ -121,6 +121,7 @@ mod tests {
+             ("crate::ctx_menu::INALTERM =>", Sub::AddonInalterm),
+             ("\"hypersnip\" =>", Sub::AddonHypersnip),
+             ("crate::hyperdrive::ID =>", Sub::AddonHyperdrive),
++            ("crate::quick_share::ID =>", Sub::AddonQuickShare),
+         ]
+         .iter()
+         .filter_map(|(arm, sub)| before.rfind(arm).map(|i| (i, *sub)))
+diff --git a/crates/rf-app/src/settings_spec.rs b/crates/rf-app/src/settings_spec.rs
+index 5096d2023acd7f0d16d90416f99352505813e055..3222b7a1952437348a87cc4010e7703666513ae6 100644
+--- a/crates/rf-app/src/settings_spec.rs
++++ b/crates/rf-app/src/settings_spec.rs
+@@ -73,6 +73,7 @@ pub(crate) enum Page {
+     AddonInalterm,
+     AddonHypersnip,
+     AddonHyperdrive,
++    AddonQuickShare,
+     Ferry,
+     Organizer,
+     Language,
+@@ -89,7 +90,7 @@ pub(crate) enum Page {
+ 
+ #[cfg_attr(not(test), allow(dead_code))]
+ impl Page {
+-    pub(crate) const ALL: [Page; 60] = [
++    pub(crate) const ALL: [Page; 61] = [
+         Page::Overview,
+         Page::WindowsExplorer, Page::WindowsStartup, Page::WindowsDialogs,
+         Page::AppearanceTheme, Page::AppearanceGlass, Page::AppearanceText, Page::AppearanceWindow, Page::AppearanceBars,
+@@ -103,7 +104,7 @@ impl Page {
+         Page::HyperSearch, Page::SearchFiles,
+         Page::Shortcuts, Page::ShortcutsGlobal, Page::Mouse, Page::HyperMouse,
+         Page::AddonStore, Page::AddonHyperDownload, Page::AddonHyperTask, Page::AddonInalterm, Page::AddonHypersnip,
+-        Page::AddonHyperdrive, Page::Ferry, Page::Organizer,
++        Page::AddonHyperdrive, Page::AddonQuickShare, Page::Ferry, Page::Organizer,
+         Page::Language, Page::Updates, Page::Backup, Page::Performance, Page::Permissions, Page::Tools, Page::Diagnostics,
+         Page::Privacy,
+         Page::About, Page::Help,
+@@ -161,6 +162,7 @@ impl Page {
+             Page::AddonInalterm => "addons/inalterm",
+             Page::AddonHypersnip => "addons/hypersnip",
+             Page::AddonHyperdrive => "addons/hyperdrive",
++            Page::AddonQuickShare => "addons/rfquickshare",
+             Page::Ferry => "addons/ferry",
+             Page::Organizer => "addons/organizer",
+             Page::Language => "system/language",
+@@ -484,6 +486,7 @@ pub(crate) const PLACEMENT: &[Place] = {
+     p("dock_show_desktop", Some(DockTray), Top),
+     p("dock_own_control_centre", Some(DockTray), Top),
+     p("dock_cc_hidden", Some(DockTray), Child),
++    p("dock_cc_addons", Some(DockTray), Child),
+     p("dock_monitor_brightness", Some(DockTray), Child),
+     p("dock_volume_preview_sound", Some(DockTray), Child),
+     p("dock_volume_mixer", Some(DockTray), Child),
+@@ -1750,7 +1753,7 @@ pub(crate) mod tests {
+             assert!(seen.insert(page.address()), "{page:?} shares its address");
+         }
+         let list = include_str!("../../../addons.json");
+-        for page in [Page::AddonHyperDownload, Page::AddonHyperTask, Page::AddonInalterm, Page::AddonHypersnip, Page::AddonHyperdrive] {
++        for page in [Page::AddonHyperDownload, Page::AddonHyperTask, Page::AddonInalterm, Page::AddonHypersnip, Page::AddonHyperdrive, Page::AddonQuickShare] {
+             let id = page.address().strip_prefix("addons/").unwrap();
+             assert!(list.contains(&format!("\"id\": \"{id}\"")), "{id} is not an add-on of addons.json");
+         }
 diff --git a/crates/rf-app/src/settings_view.rs b/crates/rf-app/src/settings_view.rs
-index 84d7c28a..18768218 100644
+index 8f06cf2eec10ce69f71251fbefff7b25515145ee..9bb6ab3ce210bd2bba33a9e73ef4bc209fac1dd9 100644
 --- a/crates/rf-app/src/settings_view.rs
 +++ b/crates/rf-app/src/settings_view.rs
-@@ -548,6 +548,7 @@ fn build_page(page: Page, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyEle
+@@ -713,7 +713,7 @@ const SOURCES: &[(Page, &[Sub])] = &[
+     // (About's update rows went to System › Updates, its help rows to Help and tips: design 1.11 and 1.12, M21)
+     (Page::About, &[Sub::About, Sub::Updates, Sub::GeneralStartup]),
+     // (each installed add-on's settings on a page of its own, after the store: design 1.10, M23)
+-    (Page::Addons, &[Sub::Addons, Sub::AddonHyperDownload, Sub::AddonHyperTask, Sub::AddonInalterm, Sub::AddonHypersnip, Sub::AddonHyperdrive]),
++    (Page::Addons, &[Sub::Addons, Sub::AddonHyperDownload, Sub::AddonHyperTask, Sub::AddonInalterm, Sub::AddonHypersnip, Sub::AddonHyperdrive, Sub::AddonQuickShare]),
+     (Page::Dock, &[Sub::DockGeneral, Sub::DockLook, Sub::AppearanceGlass, Sub::DockLeft, Sub::DockMiddle, Sub::DockAltTab, Sub::DockRight]),
+ ];
+ 
+@@ -772,6 +772,7 @@ fn build_page(page: Page, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyEle
              // a part of the dock that could not start tells the page so (a look in the background; not while the search builds pages)
              if !collecting() {
                  crate::dock::parts_status::poll(cx);
-+                crate::dock::cc_card::refresh(cx);
++                crate::quick_share::refresh(cx);
              }
              // (the weather-from-position card is part of the page, directly under the weather city's row: `dock_page::page`)
              crate::dock_page::page(p, s, Some(size), Some(side), Some(opacity))
-@@ -601,6 +602,9 @@ pub fn open_page(page: Page, cx: &mut App) {
- 
- /// Opens a place of Settings. A category with one sub-page opens that sub-page (it has no list of cards).
- pub fn open_place(place: Place, cx: &mut App) {
-+    if place.sub == Some(Sub::DockRight) {
-+        crate::dock::cc_card::invalidate();
-+    }
-     let subs = nav::subs(place.cat);
+@@ -937,6 +938,7 @@ fn show_place(place: Place, cx: &mut App) {
+         u.filter = None;
+         u.filter_page = None;
+     }
++    crate::quick_share::invalidate();
      let place = match place.sub {
-         None if subs.len() == 1 => Place::sub(subs[0].sub),
+         // (a page this system leaves out, asked for by `--settings=dock` or a notice: its category instead)
+         Some(sub) if !nav::on_this_system(sub) && !waits_for_addons(sub, cx) => Place::cat(place.cat),
+diff --git a/crates/rf-settings/src/lib.rs b/crates/rf-settings/src/lib.rs
+index 2466940ad51a88164e9c8fb9f411b81fedb506c7..88efce669175532e1ea92159ffa0e1899612505b 100644
+--- a/crates/rf-settings/src/lib.rs
++++ b/crates/rf-settings/src/lib.rs
+@@ -2373,6 +2373,9 @@ pub struct Settings {
+     /// The parts of our control centre the user hid (Settings > Dock): names of `dock::cc_model::PARTS` (a tile, a card, the row of
+     /// quick buttons) and of single quick buttons (`Quick::key`). Empty: everything the machine has is shown.
+     pub dock_cc_hidden: Vec<String>,
++    /// Installed add-ons the user chose for the quick row. Unknown IDs never start programs.
++    #[serde(default, skip_serializing_if = "Vec::is_empty")]
++    pub dock_cc_addons: Vec<String>,
+     /// The dock's clock opens our own calendar panel (on). Off: the old behaviour, it sends Win+N (Windows' notification centre and calendar).
+     pub dock_own_calendar: bool,
+     /// Show ISO week numbers beside the rows of the dock's own month grid.
+@@ -3352,6 +3355,7 @@ impl Default for Settings {
+             dock_volume_right_click_menu: false,
+             dock_cc_windows_button: false,
+             dock_cc_hidden: Vec::new(),
++            dock_cc_addons: Vec::new(),
+             dock_own_calendar: true,
+             dock_calendar_weeks: false,
+             dock_own_notifications: true,

@@ -7,7 +7,7 @@ $exe=Join-Path $dist 'RustyFiles-preview\rustyfiles.exe'
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) {throw 'Build the RustyFiles preview first'}
 $manifest=Get-Content -LiteralPath "$dist\addons.local.json" -Raw | ConvertFrom-Json -AsHashtable
 $entries=@($manifest.addons | Where-Object id -eq 'rfquickshare')
-if ($entries.Count -ne 1 -or $entries[0].version -notmatch '^[0-9.]+$') { throw 'Unexpected catalogue' }
+if ($entries.Count -ne 1 -or $entries[0].version -notmatch '^\d+\.\d+\.\d+(-preview\.\d+)?$') { throw 'Unexpected catalogue' }
 $file=$entries[0].files.x64
 $file.url=Join-Path $dist "rfquickshare-$($entries[0].version)-x64.zip"
 if ((Get-FileHash -LiteralPath $file.url -Algorithm SHA256).Hash -ne $file.sha256) {throw 'ZIP checksum mismatch'}
@@ -36,5 +36,6 @@ $start.ArgumentList.Add($(if ($DockSettings) {'--settings=shell/dockright'} else
 $start.Environment['RUSTYFILES_CONFIG_DIR']=$config
 $start.Environment['RUSTYFILES_MULTI_INSTANCE']='1'
 $start.Environment['RUSTYFILES_NO_DOCK']='1'
+$start.Environment['RUSTYFILES_QUICK_HOTKEY']='1'
 $start.Environment['RUSTYFILES_ADDONS_MANIFEST']=$catalog
 $null=[Diagnostics.Process]::Start($start)
