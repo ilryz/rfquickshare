@@ -330,6 +330,7 @@ mod tests {
         let path = dir.path().join("look.json");
         let mut sample = sample();
         sample["material"] = json!("mica");
+        sample["text_percent"] = json!(100);
         sample["glass"] = json!(null);
         if let Some(from) = std::env::var_os("RFQS_TEST_LOOK") {
             sample = serde_json::from_slice(&std::fs::read(from).unwrap()).unwrap();

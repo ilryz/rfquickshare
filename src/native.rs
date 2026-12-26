@@ -31,7 +31,7 @@ pub fn material_tone(window: &Window, dark: bool) {
 }
 
 // The application owns the two icon sizes for the lifetime of the process.
-// The window borrows both handles.
+// The panel and temporary notification icons borrow these handles.
 fn app_icon(small: bool) -> HICON {
     use std::sync::OnceLock;
     use windows::Win32::Foundation::HINSTANCE;
@@ -387,6 +387,41 @@ pub fn open(s: String) {
             None,
             SW_SHOWNORMAL,
         );
+    });
+}
+
+// A transient shell notification works without a registered Start menu shortcut.
+pub fn notify(window: &Window, text: String) {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    // An offer and its outcome can arrive before the first icon expires.
+    static NEXT_ID: AtomicU32 = AtomicU32::new(1);
+    let icon_id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let id = hwnd(window).0 as usize;
+    std::thread::spawn(move || unsafe {
+        let mut n = NOTIFYICONDATAW {
+            cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: HWND(id as _),
+            uID: icon_id,
+            uFlags: NIF_ICON | NIF_TIP,
+            ..Default::default()
+        };
+        n.hIcon = app_icon(true);
+        for (c, v) in n.szTip.iter_mut().zip("Quick Share".encode_utf16()) {
+            *c = v;
+        }
+        let _ = Shell_NotifyIconW(NIM_ADD, &n);
+        n.uFlags = NIF_INFO;
+        n.hBalloonIcon = app_icon(false);
+        n.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+        for (c, v) in n.szInfoTitle.iter_mut().zip("Quick Share".encode_utf16()) {
+            *c = v;
+        }
+        for (c, v) in n.szInfo.iter_mut().take(255).zip(text.encode_utf16()) {
+            *c = v;
+        }
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &n);
+        std::thread::sleep(std::time::Duration::from_secs(8));
+        let _ = Shell_NotifyIconW(NIM_DELETE, &n);
     });
 }
 

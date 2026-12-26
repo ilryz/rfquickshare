@@ -723,6 +723,7 @@ impl Panel {
                 }
             }
             Event::Offer(o) => {
+                native::notify(w, self.t(Key::Incoming).into());
                 self.offers.push_back(o);
                 self.show(w, cx);
             }
@@ -782,6 +783,7 @@ impl Panel {
                     Outcome::Failed => Key::Failed,
                 };
                 self.message = Some((status, error));
+                native::notify(w, self.t(status).into());
                 if self.hidden && (!success || self.received.is_some()) {
                     self.show(w, cx);
                 }
