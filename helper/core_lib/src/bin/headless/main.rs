@@ -589,6 +589,20 @@ mod tests {
     #[tokio::test]
     #[ignore = "opens a local listener for a transfer to the same PC"]
     async fn local_transfer_with_consent() -> Result<()> {
+        for decision in [Decision::Decline, Decision::Cancel, Decision::Accept] {
+            local_transfer(decision).await?;
+        }
+        Ok(())
+    }
+
+    #[derive(Clone, Copy)]
+    enum Decision {
+        Accept,
+        Decline,
+        Cancel,
+    }
+
+    async fn local_transfer(decision: Decision) -> Result<()> {
         let temp = stage();
         let folder = temp.folder.clone();
         let sample = temp.destination.join("пример.txt");
@@ -654,12 +668,18 @@ mod tests {
                         always: false,
                     })?;
                     ensure!(s.offers.contains_key(&id));
-                    s.answer(&id, true)?;
-                    s.command(Command::Receive {
-                        folder: folder.clone(),
-                        always: true,
-                    })?;
-                    ensure!(s.staged.contains_key(&id));
+                    match decision {
+                        Decision::Accept => {
+                            s.answer(&id, true)?;
+                            s.command(Command::Receive {
+                                folder: folder.clone(),
+                                always: true,
+                            })?;
+                            ensure!(s.staged.contains_key(&id));
+                        }
+                        Decision::Decline => s.answer(&id, false)?,
+                        Decision::Cancel => s.command(Command::Cancel { id: "test".into() })?,
+                    }
                     consent = true;
                 }
             }
@@ -668,8 +688,13 @@ mod tests {
         })
         .await??;
         s.core.stop().await;
-        assert_eq!(std::fs::read(folder.join("пример.txt"))?, b"local sample");
-        assert_eq!(std::fs::read_dir(&folder)?.count(), 1);
+        assert!(s.offers.is_empty() && s.staged.is_empty());
+        if matches!(decision, Decision::Accept) {
+            assert_eq!(std::fs::read(folder.join("пример.txt"))?, b"local sample");
+            assert_eq!(std::fs::read_dir(&folder)?.count(), 1);
+        } else {
+            assert_eq!(std::fs::read_dir(&folder)?.count(), 0);
+        }
         drop(temp);
         std::fs::remove_file(sample)?;
         std::fs::remove_dir(folder.parent().unwrap())?;

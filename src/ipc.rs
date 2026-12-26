@@ -35,12 +35,15 @@ pub struct Launch {
     #[serde(default)]
     pub style: crate::dock::Style,
     pub settings: bool,
+    #[serde(default)]
+    pub open_home: bool,
     pub paths: Vec<PathBuf>,
 }
 
 pub fn parse(mut args: impl Iterator<Item = String>, input: impl Read) -> Result<Launch> {
     let mut launch = Launch::default();
     let mut send = false;
+    let mut unknown = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--send-stdin" => send = true,
@@ -55,10 +58,16 @@ pub fn parse(mut args: impl Iterator<Item = String>, input: impl Read) -> Result
                 }
                 launch.anchor = Some(rect);
             }
+            // Explorer can drop a selection on the executable or a user-created shortcut.
+            _ if Path::new(&arg).is_absolute() => launch.paths.push(arg.into()),
+            // Future host switches may carry values. Never turn one into a file to send.
+            _ if arg.starts_with("--") || unknown => unknown = true,
             _ => bail!("Unknown parameter: {arg}"),
         }
     }
+    ensure!(launch.paths.is_empty() || (!send && !launch.settings && !unknown), "Conflicting launch options");
     if send {
+        ensure!(!launch.settings, "Conflicting launch options");
         let mut b = vec![];
         input.take(LIMIT + 1).read_to_end(&mut b)?;
         ensure!(b.len() as u64 <= LIMIT, "Selection too large");
@@ -68,7 +77,10 @@ pub fn parse(mut args: impl Iterator<Item = String>, input: impl Read) -> Result
             "Invalid selection"
         );
     }
-    launch.style = crate::dock::Style::load(launch.anchor.is_some());
+    launch.open_home = !launch.settings
+        && launch.paths.is_empty()
+        && std::env::var_os("RFQUICKSHARE_OPEN_HOME").is_some_and(|s| s == "1");
+    launch.style = crate::dock::Style::load();
     Ok(launch)
 }
 
@@ -229,6 +241,35 @@ mod tests {
             .is_err()
         );
     }
+    #[test]
+    fn file_arguments_match_the_host_protocol() {
+        let paths = [r"C:\Мои файлы\фото 1.png", r"C:\Мои файлы\🧳", r"\\server\share\a & b.txt"];
+        let args = parse(paths.into_iter().map(String::from), io::empty()).unwrap();
+        let data = serde_json::to_vec(&paths).unwrap();
+        let stdin = parse(["--send-stdin".into()].into_iter(), data.as_slice()).unwrap();
+        assert_eq!(args.paths, stdin.paths);
+        for bad in ["--send-stdin", "--settings", "relative.txt", "--unknown"] {
+            assert!(parse([paths[0], bad].into_iter().map(String::from), data.as_slice()).is_err());
+        }
+    }
+
+    #[test]
+    fn unknown_host_switches_are_safe_on_menu_launch() {
+        let l = parse(["--future", "v2", "--lang", "fr"].into_iter().map(String::from), io::empty()).unwrap();
+        assert_eq!(l.lang.as_deref(), Some("fr"));
+        assert!(l.paths.is_empty());
+    }
+
+    #[test]
+    fn older_launches_resume_drafts_and_hotkeys_can_request_home() {
+        let old = r#"{"lang":"ru","theme":null,"anchor":null,"settings":false,"paths":[]}"#;
+        let mut launch: Launch = serde_json::from_str(old).unwrap();
+        assert!(!launch.open_home);
+        launch.open_home = true;
+        let wire = serde_json::to_vec(&launch).unwrap();
+        assert!(serde_json::from_slice::<Launch>(&wire).unwrap().open_home);
+    }
+
     #[test]
     fn forwarding_between_instances() {
         let tmp = tempfile::tempdir().unwrap();

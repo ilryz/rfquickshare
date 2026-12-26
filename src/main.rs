@@ -3,6 +3,7 @@ mod backend;
 mod dock;
 mod i18n;
 mod ipc;
+mod look;
 mod native;
 mod pack;
 mod panel;
@@ -32,6 +33,10 @@ fn run() -> Result<()> {
         let _ = relay.unbounded_send(Msg::Launch(l));
     })? {
         return Ok(());
+    }
+    // Load before the first frame. Watch only in the owner, off the UI thread.
+    if let Some(watch) = look::Watch::new() {
+        watch.start(tx.clone());
     }
     let always = receive::load(&dir);
     // Only the owner cleans its previous incomplete outgoing jobs.

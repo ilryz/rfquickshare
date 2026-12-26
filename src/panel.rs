@@ -19,6 +19,7 @@ use std::{
 
 pub enum Msg {
     Launch(Launch),
+    Look(Box<crate::look::Look>),
     Start(u64, Result<Client, String>),
     Remote(u64, Event),
     Packed(u64, Result<pack::Prepared, String>),
@@ -65,6 +66,7 @@ pub struct Panel {
     language: Language,
     pub theme: String,
     pub style: crate::dock::Style,
+    pub look: Option<Box<crate::look::Look>>,
     pub glass: crate::dock::Glass,
     pub settings: bool,
     pub hidden: bool,
@@ -125,7 +127,7 @@ impl Panel {
             if !win.is_window_active()
                 && !this.picking
                 && !this.hidden
-                && this.anchor.is_some()
+                && (this.anchor.is_some() || this.style.placement.source.is_some())
                 && this.offers.is_empty()
             {
                 this.hide(win, cx);
@@ -150,6 +152,7 @@ impl Panel {
             language: Language::from_tag("en"),
             theme: "system".into(),
             style: Default::default(),
+            look: None,
             glass: Default::default(),
             settings: false,
             hidden: true,
@@ -307,28 +310,35 @@ impl Panel {
         self.show_qr = false;
     }
     fn preferred_height(&self) -> f32 {
+        // Sending replaces the recipient list with the progress card. Keep the
+        // same flyout and bottom edge while the user confirms the PIN.
+        if self.transfers.len() == 1 && self.sending() && !self.settings
+            && self.offers.is_empty() && self.message.is_none()
+        {
+            return native::COMPACT;
+        }
         if !self.offers.is_empty()
             || !self.transfers.is_empty()
             || self.message.is_some()
-            || (self.has_payload() && !self.settings)
+            || (self.show_qr && !self.qr.is_empty() && !self.settings)
         {
             native::EXPANDED
         } else {
             native::COMPACT
         }
     }
-    pub fn resize(&mut self, w: &Window) {
+    pub fn resize(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let height = self.preferred_height();
         if !self.hidden && self.height != height {
             self.height = height;
-            native::position(w, self.anchor, self.style.placement, height, false);
+            native::position(w, cx, self.anchor, self.style.placement, height, false);
         }
     }
     fn show(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.hidden = false;
         self.height = self.preferred_height();
-        native::position(w, self.anchor, self.style.placement, self.height, true);
-        self.glass.open(w, &self.style, &self.theme);
+        native::position(w, cx, self.anchor, self.style.placement, self.height, true);
+        self.glass.open(w, &self.style, &self.theme, self.look.as_deref());
         self.focus.focus(w, cx);
         cx.notify();
     }
@@ -337,18 +347,21 @@ impl Panel {
         self.glass.close();
         native::hide(w);
         if !self.sending() {
-            if let Some(flag) = self.packing.take() {
-                flag.store(true, Ordering::Relaxed);
-                self.serial += 1;
-            }
-            self.prepared = None;
-            self.payload = Payload::default();
-            self.retry = false;
-            self.end_search();
+            self.discard_draft();
         }
         if !self.busy() {
             cx.quit();
         }
+    }
+    fn discard_draft(&mut self) {
+        if let Some(flag) = self.packing.take() {
+            flag.store(true, Ordering::Relaxed);
+            self.serial += 1;
+        }
+        self.prepared = None;
+        self.payload = Payload::default();
+        self.retry = false;
+        self.end_search();
     }
     pub fn select(&mut self, paths: Vec<PathBuf>) {
         if self.sending() || self.packing.is_some() {
@@ -409,15 +422,8 @@ impl Panel {
                 } else if self.show_qr {
                     self.show_qr = false;
                 } else if !self.sending() {
-                    if let Some(s) = self.packing.take() {
-                        s.store(true, Ordering::Relaxed);
-                        self.serial += 1;
-                    }
-                    self.payload = Payload::default();
-                    self.prepared = None;
-                    self.end_search();
+                    self.discard_draft();
                     self.clear();
-                    self.retry = false;
                 }
             }
             Action::Pick(k) => {
@@ -549,22 +555,40 @@ impl Panel {
             }
             Action::Open(path) => native::open(path),
         }
-        self.resize(w);
+        self.resize(w, cx);
         cx.notify()
     }
 
     pub fn event(&mut self, m: Msg, w: &mut Window, cx: &mut Context<Self>) {
         match m {
+            Msg::Look(next) => {
+                let change_material = self.look.as_ref().is_none_or(|old| {
+                    old.dark() != next.dark() || old.material != next.material || old.glass != next.glass
+                });
+                self.language = Language::from_tag(&next.language);
+                if change_material && !self.hidden {
+                    self.glass.apply(w, &self.style, &self.theme, Some(&next));
+                }
+                self.look = Some(next);
+            }
             Msg::Launch(l) => {
                 self.anchor = l.anchor;
                 self.style = l.style;
-                self.language = Language::resolve(l.lang.as_deref());
+                if self.look.is_none() {
+                    self.language = Language::resolve(l.lang.as_deref());
+                }
                 if let Some(theme) = l.theme {
                     self.theme = theme;
                 }
                 self.settings = l.settings;
                 if !l.paths.is_empty() {
                     self.select(l.paths);
+                } else if l.open_home && !self.sending() {
+                    // A global shortcut from another app never resumes a stale file selection.
+                    self.discard_draft();
+                    if self.offers.is_empty() && self.transfers.is_empty() {
+                        self.clear();
+                    }
                 }
                 self.show(w, cx)
             }
@@ -637,7 +661,7 @@ impl Panel {
             Msg::Remote(g, event) if g == self.generation => self.remote(event, w, cx),
             _ => return,
         }
-        self.resize(w);
+        self.resize(w, cx);
         cx.notify();
     }
 
@@ -699,7 +723,6 @@ impl Panel {
                 }
             }
             Event::Offer(o) => {
-                native::notify(w, self.t(Key::Incoming).into());
                 self.offers.push_back(o);
                 self.show(w, cx);
             }
@@ -759,7 +782,6 @@ impl Panel {
                     Outcome::Failed => Key::Failed,
                 };
                 self.message = Some((status, error));
-                native::notify(w, self.t(status).into());
                 if self.hidden && (!success || self.received.is_some()) {
                     self.show(w, cx);
                 }
@@ -772,4 +794,68 @@ impl Panel {
             }
         }
     }
+}
+
+/// Check the app's viewport against the native client during the PIN step.
+/// No discovery, user settings or real transfer is needed.
+#[::core::prelude::v1::test]
+#[ignore = "requires an interactive Windows desktop"]
+fn outgoing_pin_stays_compact_and_tracks_client_size() {
+    use windows::Win32::{Foundation::RECT, UI::WindowsAndMessaging::GetClientRect};
+    let home = tempfile::tempdir().unwrap();
+    gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
+        gpui_kit::init(cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                point(px(0.), px(0.)), size(px(native::WIDTH), px(native::COMPACT)),
+            ))),
+            show: false,
+            focus: false,
+            titlebar: None,
+            kind: WindowKind::PopUp,
+            is_resizable: false,
+            window_background: WindowBackgroundAppearance::Transparent,
+            ..Default::default()
+        };
+        let (tx, _rx) = futures::channel::mpsc::unbounded();
+        let win = cx.open_window_sync(options, |w, cx| {
+            cx.new(|cx| Panel::new(home.path().to_owned(), false, tx, w, cx))
+        }).unwrap();
+        cx.spawn(async move |cx| {
+            win.update(cx, |p, w, c| {
+                p.hidden = false;
+                // Apply the same initial client bounds as show(), without taking focus.
+                native::position(w, c, p.anchor, p.style.placement, p.height, false);
+                p.payload.paths = vec!["a.txt".into(), "b.txt".into()];
+                p.prepared = Some(pack::Prepared {
+                    paths: p.payload.paths.clone(), bytes: 52, _staging: None,
+                });
+                p.transfers.insert("out".into(), Transfer {
+                    name: "Phone".into(), outgoing: true, done: 0, total: 52, pin: None,
+                });
+                p.event(Msg::Remote(p.generation, Event::Progress {
+                    id: "out".into(), done: 0, total: 52, pin: Some("1234".into()),
+                }), w, c);
+            }).unwrap();
+            for (step, expected) in [native::COMPACT, native::EXPANDED, native::COMPACT].into_iter().enumerate() {
+                if step != 0 {
+                    win.update(cx, |p, w, c| p.act(Action::Settings, w, c)).unwrap();
+                }
+                cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
+                win.update(cx, |p, w, _| {
+                    let mut r = RECT::default();
+                    unsafe { GetClientRect(native::hwnd(w), &mut r).unwrap() };
+                    let viewport = w.viewport_size();
+                    let scale = w.scale_factor();
+                    println!("step {step}: client {}x{}, viewport {viewport:?}, scale {scale}", r.right, r.bottom);
+                    assert_eq!(p.height, expected);
+                    assert_eq!(r.bottom, (expected * scale).round() as i32);
+                    assert_eq!(r.bottom, (f32::from(viewport.height) * scale).round() as i32);
+                    assert_eq!(r.right, (f32::from(viewport.width) * scale).round() as i32);
+                }).unwrap();
+            }
+            drop(home);
+            cx.update(|cx| cx.quit());
+        }).detach();
+    });
 }

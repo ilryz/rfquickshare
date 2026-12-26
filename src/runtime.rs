@@ -60,6 +60,19 @@ pub fn prepare(panel: &Path) -> Result<Helper> {
         });
     };
     let installed: Installed = serde_json::from_slice(&fs::read(package.join("installed.json"))?)?;
+    // RustyFiles can start a shortcut via its "current" junction. Resolve it
+    // once, then read the helper only from the verified version directory.
+    let active = package.join(&installed.version);
+    let version_dir = if version_dir.file_name().is_some_and(|s| s.eq_ignore_ascii_case("current")) {
+        ensure!(
+            installed.version.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+                && fs::canonicalize(version_dir)? == fs::canonicalize(&active)?,
+            "The Quick Share shortcut no longer points to the installed version"
+        );
+        active.as_path()
+    } else {
+        version_dir
+    };
     ensure!(
         installed.exe == "rfquickshare.exe"
             && panel.file_name().is_some_and(|s| s == "rfquickshare.exe")
@@ -72,6 +85,7 @@ pub fn prepare(panel: &Path) -> Result<Helper> {
             "Unexpected linked package directory"
         );
     }
+    let source = version_dir.join(HELPER);
     ensure!(
         regular(&fs::symlink_metadata(&source)?),
         "Missing or linked Quick Share helper"
@@ -123,6 +137,26 @@ mod tests {
         .unwrap();
         target.join("rfquickshare.exe")
     }
+    #[test]
+    fn current_shortcut_requires_the_installed_version() {
+        let t = tempfile::tempdir().unwrap();
+        let panel = install(t.path(), "0.6.0", b"verified");
+        let version = panel.parent().unwrap();
+        let alias = version.with_file_name("current");
+        let status = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:RFQS_LINK -Target $env:RFQS_TARGET | Out-Null"])
+            .env("RFQS_LINK", &alias)
+            .env("RFQS_TARGET", version)
+            .status().unwrap();
+        assert!(status.success());
+        let shortcut = alias.join("rfquickshare.exe");
+        assert_eq!(fs::read(prepare(&shortcut).unwrap().path).unwrap(), b"verified");
+        install(t.path(), "0.6.1", b"new");
+        assert!(prepare(&shortcut).is_err());
+        fs::remove_dir(&alias).unwrap();
+    }
+
     #[test]
     fn one_path_after_restart_and_upgrade() {
         let t = tempfile::tempdir().unwrap();

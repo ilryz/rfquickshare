@@ -192,6 +192,24 @@ mod tests {
         assert!(d.exists());
     }
     #[test]
+    fn single_file_and_empty_top_level_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let scratch = t.path().join("scratch");
+        let path = t.path().join("два слова.txt");
+        fs::write(&path, "1234").unwrap();
+        let stop = AtomicBool::new(false);
+        let one = prepare(vec![path.clone()], &scratch, &stop, |_| {}).unwrap();
+        assert_eq!(one.paths, [path]);
+        assert_eq!(one.bytes, 4);
+        assert!(!scratch.exists());
+        let empty = t.path().join("пусто");
+        fs::create_dir(&empty).unwrap();
+        let out = prepare(vec![empty], &scratch, &stop, |_| {}).unwrap();
+        let mut zip = zip::ZipArchive::new(File::open(&out.paths[0]).unwrap()).unwrap();
+        assert_eq!(zip.len(), 1);
+        assert!(zip.by_name("пусто/").unwrap().is_dir());
+    }
+    #[test]
     fn cancellation_and_missing_paths_do_not_leave_an_archive() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path().join("large");

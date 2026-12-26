@@ -17,6 +17,8 @@ const TILE: f32 = 64.;
 #[derive(Clone, Copy)]
 struct Colors {
     bg: Hsla,
+    wash: Hsla,
+    scale: f32,
     card: Hsla,
     soft: Hsla,
     hover: Hsla,
@@ -29,6 +31,26 @@ struct Colors {
     bad: Hsla,
 }
 impl Colors {
+    fn host(look: &crate::look::Look, running: bool) -> Self {
+        let p = &look.colors;
+        let (bg, wash) = look.layers(running, std::env::var_os("RUSTYFILES_NO_BACKDROP").is_some());
+        Self {
+            bg,
+            wash,
+            scale: look.scale(),
+            card: p.card.hsla(),
+            soft: p.selection.hsla(),
+            hover: p.hover.hsla(),
+            pressed: p.pressed.hsla(),
+            line: p.divider.hsla(),
+            text: p.text.hsla(),
+            sub: p.text_secondary.hsla(),
+            accent: look.accent.hsla(),
+            ink: p.accent_text.hsla(),
+            bad: p.danger.hsla(),
+        }
+    }
+
     fn new(style: &crate::dock::Style, dark: bool, glass: bool) -> Self {
         let c = |v| Hsla::from(rgba(v));
         let bad = rgb(if dark { 0xff99a4 } else { 0xc42b1c }).into();
@@ -46,6 +68,8 @@ impl Colors {
                 ink,
             ] = live.colors.map(c);
             return Self {
+                scale: 1.,
+                wash: transparent_black(),
                 bg: if glass { wash } else { solid },
                 card,
                 soft: card,
@@ -70,6 +94,8 @@ impl Colors {
         let card = c(if dark { 0xffffff1a } else { 0x00000012 });
         let [accent_dark, accent_light] = style.accent.unwrap_or([0x60cdff, 0x005fb8]);
         Self {
+            scale: 1.,
+            wash: transparent_black(),
             bg: c(bg),
             card,
             soft: card,
@@ -101,16 +127,16 @@ impl Colors {
 
     fn small(self, text: impl Into<SharedString>) -> Div {
         div()
-            .text_xs()
-            .line_height(px(17.))
+            .text_size(px(12. * self.scale))
+            .line_height(px(17. * self.scale))
             .text_color(self.sub)
             .child(text.into())
     }
 
     fn title(self, text: impl Into<SharedString>) -> Div {
         div()
-            .text_sm()
-            .line_height(px(20.))
+            .text_size(px(14. * self.scale))
+            .line_height(px(20. * self.scale))
             .font_weight(FontWeight::SEMIBOLD)
             .truncate()
             .child(text.into())
@@ -162,8 +188,8 @@ impl Colors {
             .child(self.small(label).flex_1())
             .child(
                 div()
-                    .text_size(px(23.))
-                    .line_height(px(30.))
+                    .text_size(px(23. * self.scale))
+                    .line_height(px(30. * self.scale))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(self.accent)
                     .child(pin.to_string()),
@@ -279,7 +305,7 @@ fn button(
         .px(px(10.))
         .gap(px(7.))
         .rounded(px(7.))
-        .text_size(px(13.))
+        .text_size(px(13. * c.scale))
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg)
         .child(glyph(icon, 15., fg))
@@ -354,7 +380,7 @@ impl Panel {
                     .min_w_0()
                     .flex_1()
                     .truncate()
-                    .text_sm()
+                    .text_size(px(14. * c.scale))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title),
             )
@@ -466,7 +492,7 @@ impl Panel {
             self.t(Key::TimerHint)
         };
         c.card()
-            .h(px(116.))
+            .min_h(px(116.))
             .justify_between()
             .child(
                 h_flex()
@@ -569,7 +595,7 @@ impl Panel {
         };
         body.child(
             h_flex()
-                .h(px(22.))
+                .min_h(px(22.))
                 .gap(px(7.))
                 .px(px(4.))
                 .child(glyph(
@@ -625,7 +651,8 @@ impl Panel {
                 ),
             );
         } else if let Some(p) = &self.prepared {
-            let mut list = v_flex().id("files-list").max_h(px(74.)).overflow_y_scroll();
+            // Four rows and the first recipient fit without stretching the Dock flyout.
+            let mut list = v_flex().id("files-list").max_h(px(76. * c.scale)).overflow_y_scroll();
             for path in &p.paths {
                 let icon = if path
                     .extension()
@@ -637,7 +664,7 @@ impl Panel {
                 };
                 list = list.child(
                     h_flex()
-                        .h(px(24.))
+                        .h(px(19. * c.scale))
                         .flex_shrink_0()
                         .gap(px(8.))
                         .child(glyph(icon, 14., c.sub))
@@ -652,7 +679,7 @@ impl Panel {
                 );
             }
             v = v.child(
-                c.card()
+                c.card().py(px(7.)).gap(px(4.))
                     .child(
                         h_flex()
                             .justify_between()
@@ -674,7 +701,7 @@ impl Panel {
                 .gap(px(8.))
                 .pl(px(4.))
                 .child(c.title(self.t(Key::Nearby)).flex_1())
-                .when(!self.qr.is_empty() && !self.peers.is_empty(), |d| {
+                .when(!self.qr.is_empty(), |d| {
                     d.child(circle("qr", L::QrCode, self.t(Key::ShowQr), A::Qr, c, cx))
                 })
                 .child(circle(
@@ -697,20 +724,7 @@ impl Panel {
                 .gap(px(GAP))
                 .child(c.disc(L::Radio, true))
                 .child(hint);
-            v = v.child(c.card().child(search).when(!self.qr.is_empty(), |d| {
-                d.child(
-                    button(
-                        "qr-text",
-                        L::QrCode,
-                        self.t(Key::ShowQr),
-                        A::Qr,
-                        false,
-                        c,
-                        cx,
-                    )
-                    .w_full(),
-                )
-            }));
+            v = v.child(c.card().py(px(7.)).child(search));
         } else {
             for (id, name) in &self.peers {
                 v = v.child(
@@ -757,7 +771,7 @@ impl Panel {
             for file in files {
                 list = list.child(
                     h_flex()
-                        .h(px(24.))
+                        .h(px(24. * c.scale))
                         .gap(px(8.))
                         .flex_shrink_0()
                         .child(glyph(L::File, 14., c.sub))
@@ -910,13 +924,13 @@ impl Panel {
                         .child(text.chars().take(300).collect::<String>()),
                 )
                 .child(button("copy", L::Copy, self.t(Key::Copy), A::Copy, false, c, cx).w_full());
-            if text.starts_with("https://") || text.starts_with("http://") {
+            if let Some(url) = crate::native::received_url(text) {
                 note = note.child(
                     button(
                         "link",
                         L::ExternalLink,
                         self.t(Key::OpenLink),
-                        A::Open(text.clone()),
+                        A::Open(url),
                         false,
                         c,
                         cx,
@@ -946,7 +960,10 @@ impl Panel {
 impl Render for Panel {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (running, opacity) = self.glass.frame(w);
-        let c = Colors::new(&self.style, self.style.dark(&self.theme, w), running);
+        let c = match self.look.as_deref() {
+            Some(look) => Colors::host(look, running),
+            None => Colors::new(&self.style, self.style.dark(&self.theme, w), running),
+        };
         let mut content = v_flex()
             .id("scroll")
             .min_h_0()
@@ -968,18 +985,20 @@ impl Render for Panel {
                 self.home_view(c, cx)
             });
         }
+        let font = self.look.as_ref().map(|l| l.font.trim()).filter(|s| !s.is_empty());
         v_flex()
             .size_full()
-            .p(px(PAD))
-            .gap(px(GAP))
-            .text_size(px(13.))
-            .line_height(px(18.))
+            .when_some(font, |d, family| d.font_family(family.to_owned()))
+            .text_size(px(13. * c.scale))
+            .line_height(px(18. * c.scale))
             .bg(c.bg)
             .text_color(c.text)
             .track_focus(&self.focus)
             .child(
                 v_flex()
                     .size_full()
+                    .bg(c.wash)
+                    .p(px(PAD))
                     .gap(px(GAP))
                     .opacity(opacity)
                     .mt(px(6. * (1. - opacity)))
@@ -988,7 +1007,7 @@ impl Render for Panel {
             )
             .on_drop(cx.listener(|p, paths: &ExternalPaths, w, cx| {
                 p.select(paths.paths().to_vec());
-                p.resize(w);
+                p.resize(w, cx);
                 cx.notify();
             }))
             .on_key_down(cx.listener(

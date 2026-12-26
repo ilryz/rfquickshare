@@ -16,8 +16,22 @@ pub fn hwnd(window: &Window) -> HWND {
     HWND(w.hwnd.get() as _)
 }
 
+/// DWM must tint Mica and Acrylic according to the host even if Windows uses another theme.
+pub fn material_tone(window: &Window, dark: bool) {
+    use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+    let value = i32::from(dark);
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd(window),
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &value as *const _ as _,
+            std::mem::size_of_val(&value) as u32,
+        );
+    }
+}
+
 // The application owns the two icon sizes for the lifetime of the process.
-// Both the panel and the temporary notification icon borrow these handles.
+// The window borrows both handles.
 fn app_icon(small: bool) -> HICON {
     use std::sync::OnceLock;
     use windows::Win32::Foundation::HINSTANCE;
@@ -100,13 +114,16 @@ fn unanchored(
     if !dock.enabled {
         return None;
     }
-    let edge = (4. * scale * dock.size).round() as i32;
+    let edge = (dock.edge_gap * scale * dock.size).round() as i32;
     let side = (12. * scale * dock.size).round() as i32;
-    let thickness = ((if dock.tall { 72. } else { 48. }) * scale * dock.side).round() as i32;
+    let normal = 48. * dock.side;
+    let thickness = ((if dock.tall { normal.max(72. * dock.size) } else { normal }) * scale).round() as i32;
     let gap = (8. * scale).round() as i32;
     // rcWork already excludes a reserved Dock. Count that band only once.
+    // Allow two device pixels for independent rounding of the margins.
+    let band = ((72. + 2. * dock.edge_gap) * scale * dock.size).round() as i32;
     let origin = |work: i32, screen: i32| {
-        if dock.reserve && screen - work <= (100. * scale * dock.size).round() as i32 {
+        if dock.reserve && screen - work <= band + 2 {
             screen
         } else {
             work
@@ -148,13 +165,13 @@ fn insets(h: HWND) -> [i32; 4] {
 }
 
 pub fn position(
-    window: &Window,
+    window: &mut Window,
+    cx: &mut gpui_kit::App,
     anchor: Option<[i32; 4]>,
     dock: crate::dock::Placement,
     height: f32,
     activate: bool,
 ) {
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::Graphics::Dwm::{
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
     };
@@ -171,6 +188,8 @@ pub fn position(
             }
             pt.x = r.left.midpoint(r.right);
             pt.y = r.top.midpoint(r.bottom);
+        } else if let Some([x, y]) = dock.source {
+            pt = POINT { x, y };
         } else {
             let _ = GetCursorPos(&mut pt);
         }
@@ -183,7 +202,14 @@ pub fn position(
             let (mut dx, mut dy) = (96, 96);
             let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
             let scale = dx as f32 / 96.;
-            let corner = anchor.or_else(|| unanchored(info.rcWork, info.rcMonitor, dock, scale));
+            let primary = info.dwFlags & MONITORINFOF_PRIMARY != 0;
+            let corner = anchor.or_else(|| {
+                if dock.primary_only && !primary {
+                    None
+                } else {
+                    unanchored(info.rcWork, info.rcMonitor, dock, scale)
+                }
+            });
             let mut usable = info.rcWork;
             if let Some([_, _, r, b]) = corner {
                 usable.right = usable.right.max(r.min(info.rcMonitor.right));
@@ -199,7 +225,7 @@ pub fn position(
             // The Windows frame changes with DPI. Measure again after switching monitors.
             for _ in 0..2 {
                 let [l, t, r, b] = insets(h);
-                let top = if anchor.is_some() {
+                let top = if anchor.is_some() || dock.source.is_some() {
                     HWND_TOPMOST
                 } else {
                     HWND_NOTOPMOST
@@ -219,7 +245,9 @@ pub fn position(
                     flags,
                 );
             }
-            let _ = PostMessageW(Some(h), WM_USER + 11, WPARAM(0), LPARAM(0));
+            // SetWindowPos can defer GPUI's resize callback. Use the actual
+            // client size for this frame instead of a private GPUI message ID.
+            window.bounds_changed(cx);
         }
         if !activate {
             return;
@@ -264,6 +292,7 @@ fn reserved_space_is_counted_once() {
     let dock = crate::dock::Placement {
         enabled: true,
         reserve: true,
+        edge_gap: 4.,
         size: 1.,
         side: 1.,
         ..Default::default()
@@ -285,6 +314,30 @@ fn reserved_space_is_counted_once() {
         Some([1860, 1068, 1860, 1068])
     );
 }
+#[test]
+fn files_and_control_centre_align_at_150_percent_with_reserved_dock() {
+    let screen = RECT { left: 0, top: 0, right: 3840, bottom: 2160 };
+    let work = RECT { bottom: 2052, ..screen };
+    let dock = crate::dock::Placement {
+        enabled: true, reserve: true, edge_gap: 4., size: 0.9, side: 0.9, ..Default::default()
+    };
+    let corner = unanchored(work, screen, dock, 1.5);
+    // Right island 16 px from the side, 5 px from the bottom, 65 px tall.
+    let live = Some([3284, 1500, 3824, 2078]);
+    assert_eq!(rect(screen, corner, 1.5, COMPACT), rect(screen, live, 1.5, COMPACT));
+    assert_eq!(rect(screen, corner, 1.5, COMPACT), [3284, 1628, 540, 450]);
+    assert_eq!(unanchored(work, screen, crate::dock::Placement { enabled: false, ..dock }, 1.5), None);
+}
+
+#[test]
+fn tall_side_uses_the_larger_island_and_honours_the_edge_gap() {
+    let screen = RECT { left: -1920, top: 0, right: 0, bottom: 1080 };
+    let dock = crate::dock::Placement {
+        enabled: true, tall: true, right: true, size: 1., side: 0.75, edge_gap: 10., ..Default::default()
+    };
+    assert_eq!(unanchored(screen, screen, dock, 1.), Some([-90, 1068, -90, 1068]));
+}
+
 pub fn hide(window: &Window) {
     unsafe {
         let _ = ShowWindow(hwnd(window), SW_HIDE);
@@ -300,6 +353,30 @@ pub fn error(text: &str) {
         );
     }
 }
+// Only offer Open for one complete web URL. Use the serialized URL when the
+// user clicks the button. Any other received text can still be copied.
+pub fn received_url(text: &str) -> Option<String> {
+    let rest = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://"))?;
+    if text.len() > 2048 || rest.starts_with('/')
+        || text.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '\\' | '"'))
+    {
+        return None;
+    }
+    let url = url::Url::parse(text).ok()?;
+    (url.host().is_some() && url.username().is_empty() && url.password().is_none())
+        .then(|| url.to_string())
+}
+
+#[test]
+fn only_single_web_urls_can_be_opened() {
+    for bad in ["file:///C:/test", "http://", "https:///example.org", "https://a\nb",
+                "https://a b", "https://a\0b", "https://a@example.org", "https://a\\b"] {
+        assert_eq!(received_url(bad), None);
+    }
+    assert_eq!(received_url("https://example.org/a?q=1").as_deref(), Some("https://example.org/a?q=1"));
+    assert_eq!(received_url("http://example.org/ё").as_deref(), Some("http://example.org/%D1%91"));
+}
+
 pub fn open(s: String) {
     std::thread::spawn(move || unsafe {
         let _ = ShellExecuteW(
@@ -310,37 +387,6 @@ pub fn open(s: String) {
             None,
             SW_SHOWNORMAL,
         );
-    });
-}
-
-// A transient shell notification works without a registered Start menu shortcut.
-pub fn notify(window: &Window, text: String) {
-    let id = hwnd(window).0 as usize;
-    std::thread::spawn(move || unsafe {
-        let mut n = NOTIFYICONDATAW {
-            cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
-            hWnd: HWND(id as _),
-            uID: 1,
-            uFlags: NIF_ICON | NIF_TIP,
-            ..Default::default()
-        };
-        n.hIcon = app_icon(true);
-        for (c, v) in n.szTip.iter_mut().zip("Quick Share".encode_utf16()) {
-            *c = v;
-        }
-        let _ = Shell_NotifyIconW(NIM_ADD, &n);
-        n.uFlags = NIF_INFO;
-        n.hBalloonIcon = app_icon(false);
-        n.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
-        for (c, v) in n.szInfoTitle.iter_mut().zip("Quick Share".encode_utf16()) {
-            *c = v;
-        }
-        for (c, v) in n.szInfo.iter_mut().take(255).zip(text.encode_utf16()) {
-            *c = v;
-        }
-        let _ = Shell_NotifyIconW(NIM_MODIFY, &n);
-        std::thread::sleep(std::time::Duration::from_secs(8));
-        let _ = Shell_NotifyIconW(NIM_DELETE, &n);
     });
 }
 
