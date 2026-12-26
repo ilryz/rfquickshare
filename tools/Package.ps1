@@ -66,22 +66,29 @@ $entry = [ordered]@{
     by='community'; author=$Author; experimental=$true; source=$sourceUrl
     files=@{x64=[ordered]@{url="$sourceUrl/releases/download/v$version/$package"; sha256=$hash; size=$size}}
     summary='Share files, folders and clipboard text with nearby Android devices on Windows 11 x64.'
-    description='Quick Share uses Bluetooth and mDNS to find nearby devices. Searching or receiving opens a TCP listening port, so Windows Firewall may ask you to allow access. For faster transfers, Quick Share may turn on Windows Mobile Hotspot or join your phone''s Wi-Fi network. Folders become ZIP files. Receive for ten minutes or until you switch it off. Approve each incoming transfer. This experimental client is based on rquickshare. Tested locally on Windows 11 x64. Physical Android compatibility is unverified. Both programs are unsigned.'
-    usage='Open the panel and drop files or folders onto it, then select a nearby device. To receive, check the destination and duration in settings, switch on receiving and compare codes. Close the panel to keep receiving in the background. Stop receiving and finish transfers before updating.'
+    description='Quick Share uses Bluetooth and mDNS to find nearby devices. Searching or receiving opens a TCP listening port, so Windows Firewall may ask you to allow access. For faster transfers, Quick Share may turn on Windows Mobile Hotspot or join your phone''s Wi-Fi network. Folders become ZIP files. Receive for ten minutes or until you switch it off. Approve each incoming transfer. This experimental client is based on rquickshare. Tested locally on Windows 11 x64. Full Android transfers remain unverified for this version. Both programs are unsigned.'
+    usage='Drop files or folders onto the panel or a shortcut to rfquickshare.exe, then select a nearby device. Progress and results appear in the panel. To receive, check the destination and duration in settings, switch on receiving and compare codes. Close the panel to keep receiving in the background. Stop receiving and finish transfers before updating.'
     icon="https://raw.githubusercontent.com/$Owner/rfquickshare/v$version/docs/icon.svg"
-    screenshots=@("https://raw.githubusercontent.com/$Owner/rfquickshare/v$version/docs/panel.png","https://raw.githubusercontent.com/$Owner/rfquickshare/v$version/docs/light.png","https://raw.githubusercontent.com/$Owner/rfquickshare/v$version/docs/options.png","https://raw.githubusercontent.com/$Owner/rfquickshare/v$version/docs/send.png")
+    screenshots=@("https://raw.githubusercontent.com/$Owner/rfquickshare/v$version/docs/panel.png","https://raw.githubusercontent.com/$Owner/rfquickshare/v$version/docs/light.png","https://raw.githubusercontent.com/$Owner/rfquickshare/v$version/docs/options.png")
 }
 $original = [IO.File]::ReadAllText((Resolve-Path "$RustyFiles\addons.json").Path).Replace([Environment]::NewLine,"`n")
 $catalog=ConvertFrom-Json -InputObject $original -AsHashtable
-if ($catalog.addons.id -contains $entry.id) {throw 'Duplicate rfquickshare in base catalogue'}
+$matchesById=@($catalog.addons | Where-Object id -eq $entry.id)
+if ($matchesById.Count -gt 1) {throw 'Duplicate rfquickshare in base catalogue'}
 $lf = [string][char]10
 $body=($entry|ConvertTo-Json -Depth 20).Replace([string][char]13,'').Split([char]10)
 $lines=@($body | ForEach-Object {"    $_"})
-$index=$original.LastIndexOf("$lf  ]")
-if ($index -lt 0) {throw 'Unknown addons.json layout'}
-$public=$original.Substring(0,$index)+','+$lf+($lines -join $lf)+$original.Substring($index)
-$null=ConvertFrom-Json -InputObject $public -AsHashtable
-# Only the final object changes. git diff preserves the original context.
+if ($matchesById.Count) {
+    # Preserve the order and original formatting of every other catalogue entry.
+    $pattern='(?ms)^    \{\n      "id": "rfquickshare",.*?^    \}(?=,?\n)'
+    if ([regex]::Matches($original,$pattern).Count -ne 1) {throw 'Unknown Quick Share entry layout'}
+    $public=[regex]::Replace($original,$pattern, [System.Text.RegularExpressions.MatchEvaluator]{param($match) $lines -join $lf})
+} else {
+    $index=$original.LastIndexOf("$lf  ]")
+    if ($index -lt 0) {throw 'Unknown addons.json layout'}
+    $public=$original.Substring(0,$index)+','+$lf+($lines -join $lf)+$original.Substring($index)
+}
+$catalog=ConvertFrom-Json -InputObject $public -AsHashtable
 $tmp=Join-Path ([IO.Path]::GetTempPath()) ("rfqs-manifest-"+[guid]::NewGuid().ToString("N"))
 $null=New-Item -ItemType Directory -Path "$tmp\a", "$tmp\b"
 [IO.File]::WriteAllText("$tmp\a\addons.json",$original)
@@ -100,12 +107,12 @@ try {
     }
     [IO.Directory]::Delete($tmp,$false)
 }
+$entry=@($catalog.addons | Where-Object id -eq 'rfquickshare')[0]
 $entry.author='Local preview'
 $entry.source=''
 $entry.screenshots=@()
 $entry.Remove('icon')
 $entry.files.x64.url="$dist\$package"
-$catalog.addons+=@($entry)
 $catalog | ConvertTo-Json -Depth 35 | Set-Content -Encoding utf8NoBOM "$dist\addons.local.json"
 $files=@{}
 foreach ($dir in 'assets','examples','src','locales','helper','tools','.cargo','docs','integration') {
@@ -114,7 +121,7 @@ foreach ($dir in 'assets','examples','src','locales','helper','tools','.cargo','
         if ($rel -notin 'docs\Upstream.md','integration\01-store.patch.in' -and $rel -notmatch '(^|\\)(target|\.git|node_modules|dist|work)(\\|$)') {$files[$rel]=$file.FullName}
     }
 }
-foreach ($name in 'LICENSE','NOTICE.md','RustyFiles-LICENSE.txt','README.md','Cargo.lock','Cargo.toml','build.rs','.gitignore','.gitattributes') { $files[$name]="$root\$name" }
+foreach ($name in 'LICENSE','NOTICE.md','RustyFiles-LICENSE.txt','README.md','CHANGELOG.md','Cargo.lock','Cargo.toml','build.rs','.gitignore','.gitattributes') { $files[$name]="$root\$name" }
 Write-PackageZip "$dist\$base-source.zip" $files
 Write-PackageZip "$dist\$base-icons.zip" @{
     'quick-share.svg'="$root\assets\quick-share.svg"
