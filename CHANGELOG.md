@@ -1,11 +1,13 @@
 # Changelog
 
-## 0.6.0 · 2026-12-26
+## 0.6.1 · 2026-12-26
+
+Changes since 0.5.0. The 0.6.0 tag was a test build, never published to the store.
 
 ### Windows add-on
 
 - Drop files and folders onto the executable or a shortcut, then choose a device. Support the host’s stable `current` shortcut and reject stale helper paths.
-- Keep the PIN and outgoing progress panel compact. Show transfer status and incoming approval in the panel without Windows notification banners.
+- Keep the PIN and outgoing progress panel compact. Keep Windows banners for incoming requests and transfer results in the panel language. Each banner has its own temporary icon so an earlier notification cannot dismiss a later one.
 - Follow RustyFiles’ shared colours, language, font, text size, window material and HyperGlass settings on launch and while open. Keep the existing draft and active transfers.
 - Check received HTTP and HTTPS links before offering Open. Preserve explicit approval for each incoming transfer.
 - Cover Unicode and mixed selections, empty and nested folders, repeated launches, loopback and updates.

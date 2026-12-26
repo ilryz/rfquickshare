@@ -1,4 +1,4 @@
-# Quick Share 0.6.0 verification
+# Quick Share 0.6.1 verification
 
 Test platform: Windows 11 Pro x64, build 26200. The add-on uses the stock catalogue installer. The Send to, Control Centre and global shortcut patches are separate proposals. See the [integration notes](../integration/README.md).
 
@@ -6,7 +6,7 @@ Test platform: Windows 11 Pro x64, build 26200. The add-on uses the stock catalo
 - The smoke test covered discovery, QR, a missing recipient, Unicode paths, timed and continuous receive modes, and stopping receive.
 - Two separate GPUI tests ran on a real Windows desktop. At 150% scaling the PIN view with two files stayed at 540 × 450 physical pixels. Settings expanded to 540 × 615 and returned to 540 × 450. The client and viewport agreed. Live material, accent, language, font and text-size changes kept the draft. HyperGlass startup and frost changes were checked on a preview.
 - With the patched 1.3.4-beta.3 preview, single, multiple and mixed selections used the same panel. Empty and nested folders produced ZIP files. A Pixel 10 Pro reached code comparison. Successful two-way physical Android transfers and multi-monitor placement remain unverified for the release.
-- The panel displays offers and completion status itself. It sends no Windows transfer notifications. The app does not change Windows Firewall rules or notification settings.
+- The panel requests Windows banners for offers and transfer results using the active translation. Actual banner visibility depends on Windows notification settings and was not checked on a physical transfer with this build. The app does not change Windows Firewall rules or notification settings.
 
 Run `tools/Build.ps1 -Loopback`, then package and verify using the commands in [README](../README.md). To run each desktop test separately use `cargo +1.100.1 test --release --locked <name> -- --ignored --nocapture` with `outgoing_pin_stays_compact_and_tracks_client_size` or `live_window_tracks_file_without_losing_draft`.
 

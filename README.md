@@ -2,9 +2,9 @@
 
 # Quick Share for RustyFiles
 
-**Windows 11 x64 · Experimental · 0.6.0**
+**Windows 11 x64 · Experimental · 0.6.1**
 
-[Download 0.6.0](https://github.com/ilryz/rfquickshare/releases/tag/v0.6.0) · [Changes](CHANGELOG.md) · [Host patches](integration/README.md) · [License](LICENSE)
+[Download 0.6.1](https://github.com/ilryz/rfquickshare/releases/tag/v0.6.1) · [Changes](CHANGELOG.md) · [Host patches](integration/README.md) · [License](LICENSE)
 
 ## Install and send
 
@@ -13,15 +13,15 @@ In RustyFiles, open **Settings → Add-ons → Quick Share → Install → Open*
 | Entry point | Where it works |
 | --- | --- |
 | Open from the store, drop files onto the panel, paste text with Ctrl+V | Stock RustyFiles with the published add-on |
-| Drop files onto the EXE or your own shortcut | Add-on 0.6.0 |
+| Drop files onto the EXE or your own shortcut | Add-on 0.6.1 |
 | Right-click a selection → Send to → Quick Share | Patched RustyFiles |
 | Add-ons → Quick Share → Settings → keyboard shortcut or quick button | Patched RustyFiles |
 
-Check the version on the Community Store card. The catalogue update needs separate approval. For 0.6.0 you can also drop a selection onto a shortcut to `rfquickshare.exe`. Where RustyFiles provides a stable path, use `%LOCALAPPDATA%\rustyfiles-addons\rfquickshare\current\rfquickshare.exe`. Otherwise use the extracted portable copy. Select a recipient in the panel before anything is sent.
+Check the version on the Community Store card. The catalogue update needs separate approval. For 0.6.1 you can also drop a selection onto a shortcut to `rfquickshare.exe`. Where RustyFiles provides a stable path, use `%LOCALAPPDATA%\rustyfiles-addons\rfquickshare\current\rfquickshare.exe`. Otherwise use the extracted portable copy. Select a recipient in the panel before anything is sent.
 
-Transfer status and incoming requests stay in Quick Share. There are no Windows transfer banners. Each incoming transfer still requires your approval. Received web links open only on a separate click, after the app parses a single HTTP or HTTPS address.
+Quick Share shows progress in the panel and asks Windows to display a banner for each incoming request and transfer result. Windows notification settings determine whether the banner appears. Each incoming transfer still requires your approval. Received web links open only on a separate click, after the app parses a single HTTP or HTTPS address.
 
-Starting with 0.6.0, Quick Share reads [RustyFiles’ shared appearance](https://github.com/gelenmedya/rustyfiles/blob/ac638bc6f05df63ba2b9978db6dcf3fcec4e7a6d/docs/addons.md#the-look-lookjson) on launch and checks for changes every second. The panel follows the host’s colours, accent, language, font, text size and window material, including HyperGlass. Older hosts can still pass a theme and language. This works independently of the launcher patches.
+Starting with 0.6.1, Quick Share reads [RustyFiles’ shared appearance](https://github.com/gelenmedya/rustyfiles/blob/ac638bc6f05df63ba2b9978db6dcf3fcec4e7a6d/docs/addons.md#the-look-lookjson) on launch and checks for changes every second. The panel follows the host’s colours, accent, language, font, text size and window material, including HyperGlass. Older hosts can still pass a theme and language. This works independently of the launcher patches.
 
 In the patched host, choose a global shortcut under **Add-ons → Quick Share → Settings**. Press Escape to cancel or Delete to unbind. It works while RustyFiles is running, including when another app is active. Only an explicit selection in the focused RustyFiles file list is prepared. Choose a device to start sending. In another app or with no selection, the home panel offers clipboard text or a link. The clipboard is read only when requested. A shortcut registered by another application is rejected and the old binding is restored.
 
@@ -35,7 +35,7 @@ Discovery uses Bluetooth and mDNS. Searching or receiving opens a TCP listener. 
 
 В штатном RustyFiles откройте **Настройки → Дополнения → Quick Share → Установить → Открыть**. Проверьте версию на карточке. Обновление каталога проходит отдельное согласование. Перетащите файлы и папки на панель и выберите устройство. Для отправки текста нажмите Ctrl+V. При ручной установке распакуйте весь архив, оставьте обе программы рядом и запустите `rfquickshare.exe`.
 
-В версии 0.6.0 файлы и папки можно перетащить на EXE или свой ярлык. Если RustyFiles создал постоянный путь `%LOCALAPPDATA%\rustyfiles-addons\rfquickshare\current\rfquickshare.exe`, используйте его для ярлыка. Иначе создайте ярлык на распакованную переносную копию. Пакет не меняет Windows SendTo и не регистрирует автозапуск.
+В версии 0.6.1 файлы и папки можно перетащить на EXE или свой ярлык. Если RustyFiles создал постоянный путь `%LOCALAPPDATA%\rustyfiles-addons\rfquickshare\current\rfquickshare.exe`, используйте его для ярлыка. Иначе создайте ярлык на распакованную переносную копию. Пакет не меняет Windows SendTo и не регистрирует автозапуск.
 
 Если RustyFiles создаёт файл `look.json`, панель при запуске применяет его тему, палитру, акцент, язык, шрифт, размер текста и материал окна, включая HyperGlass. Изменения подхватываются без перезапуска, в том числе во время подготовки отправки. Проверка выполняется раз в секунду. Для старых версий RustyFiles сохранены параметры запуска.
 
@@ -51,9 +51,9 @@ Discovery uses Bluetooth and mDNS. Searching or receiving opens a TCP listener. 
 
 Откройте Quick Share на телефоне. Проверьте Bluetooth и доступ к локальной сети. Если устройство не появилось, обновите поиск или покажите QR-код. Для приёма откройте настройки панели, проверьте папку и выберите режим «10 минут» или «Постоянно». Включите приём и сверяйте код перед каждым подтверждением. При следующем запуске приём нужно включить вручную.
 
-Запросы на приём, прогресс и результат отображаются в Quick Share. Всплывающие уведомления Windows о передаче отключены. Полученную веб-ссылку можно открыть отдельной кнопкой после проверки адреса. При активном приёме или передаче закрытие скрывает панель. Повторный запуск возвращает её. Перед обновлением или удалением дождитесь конца передачи, остановите приём и закройте панель.
+Запросы на приём, прогресс и результат отображаются в Quick Share. При входящем запросе и по завершении передачи Quick Share также показывает баннер на языке панели, если его разрешают настройки уведомлений Windows. Полученную веб-ссылку можно открыть отдельной кнопкой после проверки адреса. При активном приёме или передаче закрытие скрывает панель. Повторный запуск возвращает её. Перед обновлением или удалением дождитесь конца передачи, остановите приём и закройте панель.
 
-Обнаружение использует Bluetooth и mDNS. Поиск или приём открывает слушающий порт TCP. Возможен запрос брандмауэра Windows. Для передачи программа может включить мобильный хот-спот или подключиться к Wi-Fi телефона. В тестовой сборке на Pixel 10 Pro дошли до сверки кода. Полный обмен в обоих направлениях с физическим Android для 0.6.0 ещё не подтверждён.
+Обнаружение использует Bluetooth и mDNS. Поиск или приём открывает слушающий порт TCP. Возможен запрос брандмауэра Windows. Для передачи программа может включить мобильный хот-спот или подключиться к Wi-Fi телефона. В тестовой сборке на Pixel 10 Pro дошли до сверки кода. Полный обмен в обоих направлениях с физическим Android для 0.6.1 ещё не подтверждён.
 
 Временные архивы занимают место на диске. Приложение отказывается обходить точки повторной обработки Windows, включая соединения каталогов и некоторые облачные файлы. Скопируйте нужные данные в обычную локальную папку. Корень диска и папку с собственным рабочим каталогом упаковать нельзя. Для файлов с одинаковым именем из разных папок выберите разные имена.
 
