@@ -58,5 +58,6 @@
   "Cancelled": "பரிமாற்றம் ரத்தானது",
   "Failed": "பரிமாற்றம் தோல்வியடைந்தது",
   "PrepareFailed": "கோப்புகளைத் தயாரிக்க முடியவில்லை",
-  "LaunchFailed": "Quick Share ஐத் திறக்க முடியவில்லை"
+  "LaunchFailed": "Quick Share ஐத் திறக்க முடியவில்லை",
+  "ProtocolVersion": "Protocol version"
 }

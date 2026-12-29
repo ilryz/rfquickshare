@@ -58,5 +58,6 @@
   "Cancelled": "Perdavimas atšauktas",
   "Failed": "Nepavyko perduoti",
   "PrepareFailed": "Nepavyko paruošti failų",
-  "LaunchFailed": "Nepavyko atverti „Quick Share“"
+  "LaunchFailed": "Nepavyko atverti „Quick Share“",
+  "ProtocolVersion": "Protocol version"
 }

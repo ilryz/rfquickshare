@@ -58,5 +58,6 @@
   "Cancelled": "Trasferimento annullato",
   "Failed": "Trasferimento non riuscito",
   "PrepareFailed": "Impossibile preparare i file",
-  "LaunchFailed": "Impossibile aprire Quick Share"
+  "LaunchFailed": "Impossibile aprire Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

@@ -58,5 +58,6 @@
   "Cancelled": "传输已取消",
   "Failed": "传输失败",
   "PrepareFailed": "无法准备文件",
-  "LaunchFailed": "无法打开 Quick Share"
+  "LaunchFailed": "无法打开 Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

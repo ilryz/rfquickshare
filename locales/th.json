@@ -58,5 +58,6 @@
   "Cancelled": "ยกเลิกการโอนแล้ว",
   "Failed": "โอนไม่สำเร็จ",
   "PrepareFailed": "เตรียมไฟล์ไม่ได้",
-  "LaunchFailed": "เปิด Quick Share ไม่ได้"
+  "LaunchFailed": "เปิด Quick Share ไม่ได้",
+  "ProtocolVersion": "Protocol version"
 }

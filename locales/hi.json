@@ -58,5 +58,6 @@
   "Cancelled": "ट्रांसफ़र रद्द हुआ",
   "Failed": "ट्रांसफ़र विफल रहा",
   "PrepareFailed": "फ़ाइलें तैयार नहीं हो सकीं",
-  "LaunchFailed": "Quick Share नहीं खुल सका"
+  "LaunchFailed": "Quick Share नहीं खुल सका",
+  "ProtocolVersion": "Protocol version"
 }

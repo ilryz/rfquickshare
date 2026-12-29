@@ -58,5 +58,6 @@
   "Cancelled": "転送をキャンセルしました",
   "Failed": "転送に失敗しました",
   "PrepareFailed": "ファイルを準備できませんでした",
-  "LaunchFailed": "Quick Share を開けませんでした"
+  "LaunchFailed": "Quick Share を開けませんでした",
+  "ProtocolVersion": "Protocol version"
 }

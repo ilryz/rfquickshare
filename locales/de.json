@@ -58,5 +58,6 @@
   "Cancelled": "Übertragung abgebrochen",
   "Failed": "Übertragung fehlgeschlagen",
   "PrepareFailed": "Dateien konnten nicht vorbereitet werden",
-  "LaunchFailed": "Quick Share konnte nicht geöffnet werden"
+  "LaunchFailed": "Quick Share konnte nicht geöffnet werden",
+  "ProtocolVersion": "Protocol version"
 }

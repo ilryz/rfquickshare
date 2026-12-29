@@ -58,5 +58,6 @@
   "Cancelled": "已取消傳輸",
   "Failed": "傳輸失敗",
   "PrepareFailed": "無法準備檔案",
-  "LaunchFailed": "無法開啟 Quick Share"
+  "LaunchFailed": "無法開啟 Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

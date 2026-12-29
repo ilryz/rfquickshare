@@ -58,5 +58,6 @@
   "Cancelled": "Kinansela ang paglilipat",
   "Failed": "Hindi nailipat",
   "PrepareFailed": "Hindi maihanda ang mga file",
-  "LaunchFailed": "Hindi mabuksan ang Quick Share"
+  "LaunchFailed": "Hindi mabuksan ang Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

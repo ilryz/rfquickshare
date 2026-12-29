@@ -58,5 +58,6 @@
   "Cancelled": "Đã hủy",
   "Failed": "Truyền không thành công",
   "PrepareFailed": "Không thể chuẩn bị tệp",
-  "LaunchFailed": "Không thể mở Quick Share"
+  "LaunchFailed": "Không thể mở Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

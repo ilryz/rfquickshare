@@ -58,5 +58,6 @@
   "Cancelled": "Přenos zrušen",
   "Failed": "Přenos se nezdařil",
   "PrepareFailed": "Soubory se nepodařilo připravit",
-  "LaunchFailed": "Quick Share se nepodařilo otevřít"
+  "LaunchFailed": "Quick Share se nepodařilo otevřít",
+  "ProtocolVersion": "Protocol version"
 }

@@ -58,5 +58,6 @@
   "Cancelled": "Prijenos otkazan",
   "Failed": "Prijenos nije uspio",
   "PrepareFailed": "Nije moguće pripremiti datoteke",
-  "LaunchFailed": "Nije moguće otvoriti Quick Share"
+  "LaunchFailed": "Nije moguće otvoriti Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

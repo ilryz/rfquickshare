@@ -58,5 +58,6 @@
   "Cancelled": "Overføringen ble avbrutt",
   "Failed": "Overføringen mislyktes",
   "PrepareFailed": "Kunne ikke klargjøre filene",
-  "LaunchFailed": "Kunne ikke åpne Quick Share"
+  "LaunchFailed": "Kunne ikke åpne Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

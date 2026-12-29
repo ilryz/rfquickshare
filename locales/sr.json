@@ -58,5 +58,6 @@
   "Cancelled": "Пренос је отказан",
   "Failed": "Пренос није успео",
   "PrepareFailed": "Припрема датотека није успела",
-  "LaunchFailed": "Није могуће отворити Quick Share"
+  "LaunchFailed": "Није могуће отворити Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

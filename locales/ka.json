@@ -58,5 +58,6 @@
   "Cancelled": "გადაცემა გაუქმდა",
   "Failed": "გადაცემა ვერ მოხერხდა",
   "PrepareFailed": "ფაილები ვერ მომზადდა",
-  "LaunchFailed": "Quick Share ვერ გაიხსნა"
+  "LaunchFailed": "Quick Share ვერ გაიხსნა",
+  "ProtocolVersion": "Protocol version"
 }

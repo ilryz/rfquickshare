@@ -58,5 +58,6 @@
   "Cancelled": "Aktarım iptal edildi",
   "Failed": "Aktarım başarısız",
   "PrepareFailed": "Dosyalar hazırlanamadı",
-  "LaunchFailed": "Quick Share açılamadı"
+  "LaunchFailed": "Quick Share açılamadı",
+  "ProtocolVersion": "Protocol version"
 }

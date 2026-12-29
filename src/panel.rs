@@ -1,6 +1,6 @@
 use crate::{
     backend::*,
-    i18n::{Key, Language},
+    i18n::{Key, Language, NoticeDetail},
     ipc::Launch,
     native, pack, receive,
 };
@@ -94,7 +94,7 @@ pub struct Panel {
     pub packed: u64,
     serial: u64,
     pub retry: bool,
-    pub message: Option<(Key, Option<String>)>,
+    pub message: Option<(Key, Option<NoticeDetail>)>,
     pub failed: bool,
     pub received: Option<String>,
     pub arrived: Option<PathBuf>,
@@ -189,6 +189,9 @@ impl Panel {
     pub fn t(&self, key: Key) -> &'static str {
         self.language.text(key)
     }
+    pub fn notice_detail<'a>(&self, detail: &'a NoticeDetail) -> &'a str {
+        detail.text(self.language)
+    }
     pub fn has_payload(&self) -> bool {
         !self.payload.paths.is_empty() || self.payload.text.is_some()
     }
@@ -241,7 +244,7 @@ impl Panel {
             .map(|c| c.shutdown(std::mem::take(&mut self.staging)))
     }
     fn error(&mut self, key: Key, detail: Option<String>) {
-        self.message = Some((key, detail));
+        self.message = Some((key, detail.map(NoticeDetail::Diagnostic)));
         self.failed = true;
     }
     fn clear(&mut self) {
@@ -679,12 +682,13 @@ impl Panel {
             }
             Event::Ready { .. } | Event::Lost(_) => {
                 let reason = match event {
-                    Event::Lost(e) => e,
-                    _ => "Protocol version".into(),
+                    Event::Lost(e) => NoticeDetail::Diagnostic(e),
+                    _ => NoticeDetail::Localized(Key::ProtocolVersion),
                 };
                 self.stop();
                 self.retry = self.has_payload();
-                self.error(Key::HelperUnavailable, Some(reason));
+                self.message = Some((Key::HelperUnavailable, Some(reason)));
+                self.failed = true;
                 if self.hidden {
                     self.show(w, cx);
                 }
@@ -782,7 +786,7 @@ impl Panel {
                     Outcome::Cancelled => Key::Cancelled,
                     Outcome::Failed => Key::Failed,
                 };
-                self.message = Some((status, error));
+                self.message = Some((status, error.map(NoticeDetail::Diagnostic)));
                 native::notify(w, self.t(status).into());
                 if self.hidden && (!success || self.received.is_some()) {
                     self.show(w, cx);

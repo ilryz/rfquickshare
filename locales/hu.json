@@ -58,5 +58,6 @@
   "Cancelled": "Átvitel megszakítva",
   "Failed": "Sikertelen átvitel",
   "PrepareFailed": "A fájlok előkészítése sikertelen",
-  "LaunchFailed": "A Quick Share nem nyitható meg"
+  "LaunchFailed": "A Quick Share nem nyitható meg",
+  "ProtocolVersion": "Protocol version"
 }
