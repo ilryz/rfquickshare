@@ -58,5 +58,6 @@
   "Cancelled": "Oordrag gekanselleer",
   "Failed": "Oordrag het misluk",
   "PrepareFailed": "Kon nie lêers voorberei nie",
-  "LaunchFailed": "Kon nie Quick Share oopmaak nie"
+  "LaunchFailed": "Kon nie Quick Share oopmaak nie",
+  "ProtocolVersion": "Protocol version"
 }

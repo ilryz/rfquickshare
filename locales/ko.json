@@ -58,5 +58,6 @@
   "Cancelled": "전송 취소됨",
   "Failed": "전송 실패",
   "PrepareFailed": "파일을 준비하지 못했습니다",
-  "LaunchFailed": "Quick Share를 열 수 없습니다"
+  "LaunchFailed": "Quick Share를 열 수 없습니다",
+  "ProtocolVersion": "프로토콜 버전이 호환되지 않습니다."
 }

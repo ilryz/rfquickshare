@@ -58,5 +58,6 @@
   "Cancelled": "Перадача скасавана",
   "Failed": "Не ўдалося перадаць",
   "PrepareFailed": "Не ўдалося падрыхтаваць файлы",
-  "LaunchFailed": "Не ўдалося адкрыць Quick Share"
+  "LaunchFailed": "Не ўдалося адкрыць Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

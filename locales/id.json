@@ -58,5 +58,6 @@
   "Cancelled": "Transfer dibatalkan",
   "Failed": "Transfer gagal",
   "PrepareFailed": "Gagal menyiapkan file",
-  "LaunchFailed": "Gagal membuka Quick Share"
+  "LaunchFailed": "Gagal membuka Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

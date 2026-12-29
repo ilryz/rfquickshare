@@ -58,5 +58,6 @@
   "Cancelled": "Փոխանցումը չեղարկվեց",
   "Failed": "Փոխանցումը ձախողվեց",
   "PrepareFailed": "Չհաջողվեց պատրաստել ֆայլերը",
-  "LaunchFailed": "Չհաջողվեց բացել Quick Share-ը"
+  "LaunchFailed": "Չհաջողվեց բացել Quick Share-ը",
+  "ProtocolVersion": "Protocol version"
 }

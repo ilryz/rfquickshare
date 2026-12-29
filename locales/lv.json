@@ -58,5 +58,6 @@
   "Cancelled": "Pārsūtīšana atcelta",
   "Failed": "Pārsūtīšana neizdevās",
   "PrepareFailed": "Neizdevās sagatavot failus",
-  "LaunchFailed": "Neizdevās atvērt Quick Share"
+  "LaunchFailed": "Neizdevās atvērt Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

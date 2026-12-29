@@ -58,5 +58,6 @@
   "Cancelled": "បានបោះបង់ការផ្ទេរ",
   "Failed": "ការផ្ទេរបរាជ័យ",
   "PrepareFailed": "មិនអាចរៀបចំឯកសារ",
-  "LaunchFailed": "មិនអាចបើក Quick Share"
+  "LaunchFailed": "មិនអាចបើក Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

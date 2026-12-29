@@ -58,5 +58,6 @@
   "Cancelled": "Η μεταφορά ακυρώθηκε",
   "Failed": "Η μεταφορά απέτυχε",
   "PrepareFailed": "Αδυναμία προετοιμασίας αρχείων",
-  "LaunchFailed": "Αδυναμία ανοίγματος του Quick Share"
+  "LaunchFailed": "Αδυναμία ανοίγματος του Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

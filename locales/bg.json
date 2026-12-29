@@ -58,5 +58,6 @@
   "Cancelled": "Трансферът е отменен",
   "Failed": "Неуспешен трансфер",
   "PrepareFailed": "Файловете не могат да се подготвят",
-  "LaunchFailed": "Quick Share не може да се отвори"
+  "LaunchFailed": "Quick Share не може да се отвори",
+  "ProtocolVersion": "Protocol version"
 }

@@ -58,5 +58,6 @@
   "Cancelled": "Cancelled",
   "Failed": "Transfer failed",
   "PrepareFailed": "Couldn’t prepare files",
-  "LaunchFailed": "Couldn’t open Quick Share"
+  "LaunchFailed": "Couldn’t open Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

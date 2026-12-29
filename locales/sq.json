@@ -58,5 +58,6 @@
   "Cancelled": "Transferimi u anulua",
   "Failed": "Transferimi dështoi",
   "PrepareFailed": "Skedarët nuk u përgatitën dot",
-  "LaunchFailed": "Quick Share nuk u hap dot"
+  "LaunchFailed": "Quick Share nuk u hap dot",
+  "ProtocolVersion": "Protocol version"
 }

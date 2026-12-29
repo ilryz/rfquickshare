@@ -58,5 +58,6 @@
   "Cancelled": "Передача отменена",
   "Failed": "Не удалось передать",
   "PrepareFailed": "Не удалось подготовить файлы",
-  "LaunchFailed": "Не удалось открыть Quick Share"
+  "LaunchFailed": "Не удалось открыть Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

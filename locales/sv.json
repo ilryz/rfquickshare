@@ -58,5 +58,6 @@
   "Cancelled": "Överföringen avbröts",
   "Failed": "Överföringen misslyckades",
   "PrepareFailed": "Kunde inte förbereda filerna",
-  "LaunchFailed": "Kunde inte öppna Quick Share"
+  "LaunchFailed": "Kunde inte öppna Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

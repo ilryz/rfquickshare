@@ -977,7 +977,7 @@ impl Render for Panel {
                 content = content.child(self.transfer(id, t, c, cx));
             }
             if let Some((key, detail)) = &self.message {
-                content = content.child(self.notice(*key, detail.as_deref(), c, cx));
+                content = content.child(self.notice(*key, detail.as_ref().map(|detail| self.notice_detail(detail)), c, cx));
             }
             content = content.child(if self.has_payload() && !self.settings {
                 self.send_view(c, cx)

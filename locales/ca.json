@@ -58,5 +58,6 @@
   "Cancelled": "Transferència cancel·lada",
   "Failed": "Ha fallat la transferència",
   "PrepareFailed": "No s’han pogut preparar els fitxers",
-  "LaunchFailed": "No s’ha pogut obrir el Quick Share"
+  "LaunchFailed": "No s’ha pogut obrir el Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

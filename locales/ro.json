@@ -58,5 +58,6 @@
   "Cancelled": "Transfer anulat",
   "Failed": "Transfer eșuat",
   "PrepareFailed": "Nu s-au putut pregăti fișierele",
-  "LaunchFailed": "Nu s-a putut deschide Quick Share"
+  "LaunchFailed": "Nu s-a putut deschide Quick Share",
+  "ProtocolVersion": "Protocol version"
 }

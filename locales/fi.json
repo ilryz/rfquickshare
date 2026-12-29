@@ -58,5 +58,6 @@
   "Cancelled": "Siirto peruutettiin",
   "Failed": "Siirto epäonnistui",
   "PrepareFailed": "Tiedostojen valmistelu epäonnistui",
-  "LaunchFailed": "Quick Sharen avaaminen epäonnistui"
+  "LaunchFailed": "Quick Sharen avaaminen epäonnistui",
+  "ProtocolVersion": "Protocol version"
 }

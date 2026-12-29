@@ -58,5 +58,6 @@
   "Cancelled": "Overdracht geannuleerd",
   "Failed": "Overdracht mislukt",
   "PrepareFailed": "Bestanden voorbereiden mislukt",
-  "LaunchFailed": "Kan Quick Share niet openen"
+  "LaunchFailed": "Kan Quick Share niet openen",
+  "ProtocolVersion": "Protocol version"
 }

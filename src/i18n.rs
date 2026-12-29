@@ -50,6 +50,21 @@ impl Language {
     }
 }
 
+/// Application-owned details can be translated again after a language change.
+pub enum NoticeDetail {
+    Diagnostic(String),
+    Localized(Key),
+}
+
+impl NoticeDetail {
+    pub fn text(&self, language: Language) -> &str {
+        match self {
+            Self::Diagnostic(text) => text,
+            Self::Localized(key) => language.text(*key),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +111,15 @@ mod tests {
         for tag in [None, Some(""), Some(" System ")] {
             assert_eq!(Language::resolve(tag).0, expected.0);
         }
+    }
+
+    #[test]
+    fn protocol_detail_follows_current_language_without_changing_diagnostics() {
+        let detail = NoticeDetail::Localized(Key::ProtocolVersion);
+        assert_eq!(detail.text(Language::from_tag("ko-KR")), "프로토콜 버전이 호환되지 않습니다.");
+        assert_eq!(detail.text(Language::from_tag("en")), "Protocol version");
+        let detail = NoticeDetail::Diagnostic("Protocol version".into());
+        assert_eq!(detail.text(Language::from_tag("ko-KR")), "Protocol version");
     }
 
     #[test]
